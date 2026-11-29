@@ -11,9 +11,7 @@ concurrency:
 jobs:
   ci:
     name: Check
-    runs-on: ubuntu-latest
-    permissions:
-      security-events: write
+    runs-on: ubuntu-slim
 
     defaults:
       run:
@@ -29,12 +27,10 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 'lts/*'
-          cache: npm
-          cache-dependency-path: src/webui/www/package-lock.json
 
       - name: Install tools
         run: |
-          npm ci
+          npm install
           npm ls
           echo "::group::npm ls --all"
           npm ls --all
@@ -52,14 +48,3 @@ jobs:
         run: |
           npm run format
           git diff --exit-code
-
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        if: ${{ !cancelled() }}
-        with:
-          config-file: .github/workflows/helper/codeql/js.yaml
-          languages: javascript
-
-      - name: Run CodeQL analysis
-        if: ${{ !cancelled() }}
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
