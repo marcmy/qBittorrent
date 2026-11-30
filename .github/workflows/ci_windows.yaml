@@ -7,15 +7,6 @@ on:
       - synchronize
       - reopened
       - ready_for_review
-    paths:
-      - "src/**"
-      - "test/**"
-      - "cmake/**"
-      - "dist/**"
-      - "CMakeLists.txt"
-      - "build_dist.sh"
-      - ".github/workflows/ci_windows.yaml"
-      - ".github/scripts/*asio*.ps1"
   push:
     branches:
       - custom/master
