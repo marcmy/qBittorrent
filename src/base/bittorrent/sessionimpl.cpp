@@ -5862,7 +5862,7 @@ lt::torrent_handle SessionImpl::reloadTorrent(const lt::torrent_handle &currentH
 void SessionImpl::moveTorrentStorage(const MoveStorageJob &job) const
 {
     const TorrentImpl *torrent = getTorrent(job.torrentHandle);
-    const QString torrentName = (torrent ? torrent->name() : getInfoHash(job.torrentHandle).toTorrentID().toString());
+    const QString torrentName = (torrent ? torrent->name() : job.torrentID.toString());
     LogMsg(tr("Start moving torrent. Torrent: \"%1\". Destination: \"%2\"").arg(torrentName, job.path.toString()));
 
     job.torrentHandle.move_storage(job.path.toString().toStdString(), toNative(job.mode));
@@ -6751,7 +6751,7 @@ void SessionImpl::handleStorageMovedAlert(const lt::storage_moved_alert *alert)
     Q_ASSERT(newPath == currentJob.path);
 
     TorrentImpl *torrent = getTorrent(currentJob.torrentHandle);
-    const QString torrentName = (torrent ? torrent->name() : getInfoHash(currentJob.torrentHandle).toTorrentID().toString());
+    const QString torrentName = (torrent ? torrent->name() : currentJob.torrentID.toString());
     LogMsg(tr("Moved torrent successfully. Torrent: \"%1\". Destination: \"%2\"").arg(torrentName, newPath.toString()));
 
     handleMoveTorrentStorageJobFinished(newPath);
@@ -6765,7 +6765,7 @@ void SessionImpl::handleStorageMovedFailedAlert(const lt::storage_moved_failed_a
     Q_ASSERT(currentJob.torrentHandle == alert->handle);
 
     TorrentImpl *torrent = getTorrent(currentJob.torrentHandle);
-    const QString torrentName = (torrent ? torrent->name() : getInfoHash(currentJob.torrentHandle).toTorrentID().toString());
+    const QString torrentName = (torrent ? torrent->name() : currentJob.torrentID.toString());
     const Path currentLocation = (torrent ? torrent->actualStorageLocation()
             : Path(alert->handle.status(lt::torrent_handle::query_save_path).save_path));
     const QString errorMessage = QString::fromStdString(alert->message());

@@ -48,4 +48,4 @@ updates:
     labels:
       - "WebUI"
     schedule:
-      interval: "monthly"
+      interval: "weekly"
