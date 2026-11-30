@@ -472,7 +472,8 @@ void PluginsEngine::callEventHandlers(const char *eventHandlerName, Args&&... ar
 
         try
         {
-            pluginEntry.plugin->call(eventHandlerName, std::forward<Args>(args)...);
+            // Broadcast the same arguments to every plugin without consuming rvalues.
+            pluginEntry.plugin->call(eventHandlerName, args...);
         }
         catch (const std::exception &ex)
         {
