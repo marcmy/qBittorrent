@@ -3204,7 +3204,7 @@ QString TorrentImpl::createMagnetURI() const
 nonstd::expected<lt::entry, QString> TorrentImpl::exportTorrent() const
 {
     if (!hasMetadata())
-        return nonstd::unexpected(tr("Missing metadata"));
+        return nonstd::make_unexpected(tr("Missing metadata"));
 
     try
     {
@@ -3215,9 +3215,9 @@ nonstd::expected<lt::entry, QString> TorrentImpl::exportTorrent() const
     catch (const lt::system_error &err)
     {
 #if LIBTORRENT_VERSION_NUM >= 20100
-        return nonstd::unexpected(QString::fromStdString(err.what()));
+        return nonstd::make_unexpected(QString::fromStdString(err.what()));
 #else
-        return nonstd::unexpected(QString::fromLocal8Bit(err.what()));
+        return nonstd::make_unexpected(QString::fromLocal8Bit(err.what()));
 #endif
     }
 }
@@ -3226,7 +3226,7 @@ nonstd::expected<QByteArray, QString> TorrentImpl::exportToBuffer() const
 {
     const nonstd::expected<lt::entry, QString> preparationResult = exportTorrent();
     if (!preparationResult)
-        return nonstd::unexpected(preparationResult.error());
+        return nonstd::make_unexpected(preparationResult.error());
 
     // usually torrent size should be smaller than 1 MB,
     // however there are >100 MB v2/hybrid torrent files out in the wild
@@ -3240,11 +3240,11 @@ nonstd::expected<void, QString> TorrentImpl::exportToFile(const Path &path) cons
 {
     const nonstd::expected<lt::entry, QString> preparationResult = exportTorrent();
     if (!preparationResult)
-        return nonstd::unexpected(preparationResult.error());
+        return nonstd::make_unexpected(preparationResult.error());
 
     const nonstd::expected<void, QString> saveResult = Utils::IO::saveToFile(path, preparationResult.value());
     if (!saveResult)
-        return nonstd::unexpected(saveResult.error());
+        return nonstd::make_unexpected(saveResult.error());
 
     return {};
 }

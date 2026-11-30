@@ -525,7 +525,7 @@ nonstd::expected<PluginsEngine::PluginEntry, QString> PluginsEngine::loadPlugin(
 {
     auto loadResult = Plugin::load(path);
     if (!loadResult)
-        return nonstd::unexpected(loadResult.error());
+        return nonstd::make_unexpected(loadResult.error());
 
     PluginEntry pluginEntry {
         .plugin = loadResult.value(),
