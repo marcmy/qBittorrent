@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   ci:
-    name: Check
+    name: File health check
     runs-on: ubuntu-slim
     permissions:
       # Upload the filtered zizmor SARIF report.

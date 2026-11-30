@@ -10,7 +10,7 @@ concurrency:
 
 jobs:
   ci:
-    name: Check
+    name: WebUI check
     runs-on: ubuntu-slim
 
     defaults:

@@ -10,7 +10,7 @@ concurrency:
 
 jobs:
   ci:
-    name: Check
+    name: Python check
     runs-on: ubuntu-latest
 
     steps:
