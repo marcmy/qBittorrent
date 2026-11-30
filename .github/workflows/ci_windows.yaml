@@ -40,6 +40,11 @@ on:
         required: false
         default: custom/master
         type: string
+      publish_to_scoop:
+        description: Allow Scoop publication after successful production build
+        required: false
+        default: true
+        type: boolean
 
 permissions: {}
 
@@ -417,7 +422,7 @@ jobs:
     needs: ci
     if: >-
       github.ref == 'refs/heads/custom/master' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_to_scoop))
     runs-on: ubuntu-latest
     environment: scoop-bucket
     permissions:
