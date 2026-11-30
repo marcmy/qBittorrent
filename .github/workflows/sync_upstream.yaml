@@ -170,7 +170,7 @@ jobs:
           import re
           import subprocess
           import sys
-          
+
           revision, destination = sys.argv[1:]
           root = Path(destination)
           root.mkdir()
