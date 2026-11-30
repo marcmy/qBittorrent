@@ -134,17 +134,37 @@ jobs:
             --dir cov-int \
             cmake --build build
 
-      - name: Submit the result to Coverity Scan
+      - name: Compress and submit capture
         env:
           COVERITY_SCAN_TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
           COVERITY_SCAN_EMAIL: ${{ secrets.COVERITY_SCAN_EMAIL }}
+          COVERITY_SCAN_PROJECT_ID: 33416
         run: |
-          tar -czf qbittorrent-coverity.tgz cov-int
-          curl --fail-with-body --silent --show-error \
-            --form-string "token=$COVERITY_SCAN_TOKEN" \
-            --form-string "email=$COVERITY_SCAN_EMAIL" \
-            --form-string "project=$COVERITY_PROJECT" \
-            --form "file=@qbittorrent-coverity.tgz" \
-            --form-string "version=$(git rev-parse --short=12 HEAD)" \
-            --form-string "description=custom/master; libtorrent $LIBTORRENT_SHA" \
-            https://scan.coverity.com/builds
+          set -euo pipefail
+          if [[ ! "$COVERITY_SCAN_PROJECT_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::Set COVERITY_SCAN_PROJECT_ID to the numeric Coverity project ID."
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/qbittorrent-coverity.tar.xz"
+          XZ_OPT="-6 -T2" tar -cJf "$archive" cov-int
+          echo "Archive bytes: $(stat -c%s "$archive")"
+          api="https://scan.coverity.com/projects/$COVERITY_SCAN_PROJECT_ID/builds"
+          response="$RUNNER_TEMP/coverity-init.json"
+          trap 'rm -f "$response"' EXIT
+          curl --fail --silent --show-error \
+            --data-urlencode "version=$(git rev-parse --short=12 HEAD)" \
+            --data-urlencode "description=custom/master; libtorrent $LIBTORRENT_SHA" \
+            --data-urlencode "email=$COVERITY_SCAN_EMAIL" \
+            --data-urlencode "token=$COVERITY_SCAN_TOKEN" \
+            --data-urlencode "file_name=$(basename "$archive")" \
+            --output "$response" "$api/init"
+          upload_url=$(jq -er '.url | select(type == "string" and startswith("https://"))' "$response")
+          echo "::add-mask::$upload_url"
+          build_id=$(jq -er '.build_id | tostring | select(test("^[0-9]+$"))' "$response")
+          curl --fail --silent --show-error --request PUT \
+            --header 'Content-Type: application/json' \
+            --upload-file "$archive" --output /dev/null "$upload_url"
+          curl --fail --silent --show-error --request PUT \
+            --data-urlencode "token=$COVERITY_SCAN_TOKEN" \
+            --output /dev/null "$api/$build_id/enqueue"
+          echo "Coverity build $build_id enqueued for analysis."
