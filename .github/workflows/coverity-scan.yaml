@@ -17,6 +17,9 @@ jobs:
     if: github.repository == 'marcmy/qBittorrent' && github.ref == 'refs/heads/custom/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    environment:
+      name: coverity-scan
+      deployment: false
     permissions:
       contents: read
 
