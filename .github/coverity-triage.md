@@ -53,11 +53,20 @@ Coverity project settings.
 No first-party reports. All three (1690505, 1690534, 1690532) are inside
 Boost.Asio (`service_registry.ipp`, `conditionally_enabled_mutex.hpp`).
 
+## Uncaught exception (reviewed 2026-12-01)
+
+| CID | Location | What can throw |
+| --- | --- | --- |
+| 1690453 | `src/app/main.cpp` `main` | `main` catches qBittorrent's `RuntimeError` (and `CommandLineParameterError`). Other `Exception` subclasses that could escape (`InvalidArgument` from `TorrentFilesWatcher::setWatchedFolder`) are caught by their callers: the WebUI uses `catch (...)` and `WatchedFoldersModel::apply()` only passes paths `addFolder` already validated. What remains is allocation failure or a libtorrent error during startup, which is upstream behaviour. |
+| 1690473 | `src/gui/rss/automatedrssdownloader.cpp` `~AutomatedRssDownloader` | Allocation only (saving the rule and settings). |
+| 1690515 | `src/base/bittorrent/sessionimpl.cpp` `~SessionImpl` | Allocation, or libtorrent `system_error` for an invalid handle. The native session is alive for every call and torrents are only removed through qBittorrent, so handles are valid at shutdown. Upstream code. |
+
+Three more reports are in Qt/Boost headers.
+
 ## Not yet reviewed
 
 Remaining first-party findings: the other "Improper use of negative value"
 reports in `torrentimpl.cpp` (1690460, 1690498, 1690499, 1690517, 1690535),
-uncaught-exception reports in destructors (1690453, 1690473, 1690515),
 `~SessionImpl` resource leak (1690467), untrusted loop bound (1690500), the
 `reserve()` performance reports (1690451, 1690464), and the Low-impact
 copy/move performance reports.
