@@ -63,6 +63,11 @@ Boost.Asio (`service_registry.ipp`, `conditionally_enabled_mutex.hpp`).
 
 Three more reports are in Qt/Boost headers.
 
+## Out-of-bounds (reviewed 2026-12-01)
+
+No first-party reports. All eight are in the vendored Lua and LuaBridge
+sources under `src/base/3rdparty/` (three already marked "Fix Submitted").
+
 ## Not yet reviewed
 
 Remaining first-party findings: the other "Improper use of negative value"
