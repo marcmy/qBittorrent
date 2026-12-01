@@ -15,7 +15,7 @@ Status values:
 ## Fixed
 
 | CID | Location | Fix |
-|-----|----------|-----|
+| --- | --- | --- |
 | 1690494 | `src/base/search/searchpluginmanager.cpp` `updateNova` | Log when removing or copying a bundled search engine file fails. Before, a failed copy after the delete left the engine without the file, silently. |
 
 ## Third-party (exclude, do not patch)
@@ -32,7 +32,7 @@ Coverity project settings.
 ## False positives / intentional (read and confirmed)
 
 | CID | Location | Reason |
-|-----|----------|--------|
+| --- | --- | --- |
 | 1690495 | `src/gui/search/searchwidget.cpp` `generateTabID` | Intentional: `return {};` after an infinite loop only satisfies compilers that warn about a missing return. |
 | 1690493 | `src/gui/transferlistwidget.cpp` `dropEvent` | Intentional: the "Create torrent" loop `break`s after the first entry (commented stub that only handles one file), so its increment is unreachable. |
 | 1690511 | `src/app/filelogger.cpp` `flushLog` | `QFile::flush()` result ignored on a periodic best-effort flush; write errors surface on the next write. |
@@ -45,7 +45,7 @@ Coverity project settings.
 ## Deferred
 
 | CID | Location | Notes |
-|-----|----------|-------|
+| --- | --- | --- |
 | 1690459 | `src/base/bittorrent/torrentimpl.cpp` `handleFileRenamed` | `fileIndexFromNative()` can return -1 and only `Q_ASSERT` guards it before `m_filePaths.at(fileIndex)`. In practice renames are qBittorrent-initiated for mapped files. A fix must keep `m_renamingFiles` dequeue order consistent, so it needs care. Upstream code. |
 
 ## Data races (reviewed 2026-12-01)
