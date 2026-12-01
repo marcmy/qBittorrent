@@ -68,6 +68,14 @@ Three more reports are in Qt/Boost headers.
 No first-party reports. All eight are in the vendored Lua and LuaBridge
 sources under `src/base/3rdparty/` (three already marked "Fix Submitted").
 
+## Resource leak (reviewed 2026-12-01)
+
+| CID | Location | Verdict |
+| --- | --- | --- |
+| 1690467 | `src/base/bittorrent/sessionimpl.cpp` `~SessionImpl` | Intentional. The `lt::session_proxy` is deleted by `sessionTerminateThread`; when shutdown times out, the thread is deliberately released and left running until the process exits (commented in the code), since `QThread::terminate()` cannot stop it. |
+
+The other two (1690007, 1690448) are in Boost headers.
+
 ## Not yet reviewed
 
 Remaining first-party findings: the other "Improper use of negative value"
