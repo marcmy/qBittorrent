@@ -76,6 +76,11 @@ sources under `src/base/3rdparty/` (three already marked "Fix Submitted").
 
 The other two (1690007, 1690448) are in Boost headers.
 
+## Null dereference (reviewed 2026-12-01)
+
+One first-party report, 1690512 (`processAPIRequest`), a false positive (see
+above). The other six are in Qt, Boost and Lua.
+
 ## Not yet reviewed
 
 Remaining first-party findings: the other "Improper use of negative value"
