@@ -1,0 +1,90 @@
+# Coverity triage notes
+
+Triage of the Coverity Scan export of 2026-11-30 (129 outstanding defects).
+Use this file to mark defects in the Coverity UI and to avoid re-reviewing
+them. Update it when a scan adds new first-party findings.
+
+Status values:
+
+- **False positive**: read and confirmed not to be a bug.
+- **Intentional**: flagged code is correct and deliberate.
+- **Deferred**: possibly real, but needs a design decision or more context.
+- **Third-party**: outside this repository's code; exclude from analysis.
+- **Fixed**: fixed in this repository.
+
+## Fixed
+
+| CID | Location | Fix |
+| --- | --- | --- |
+| 1690494 | `src/base/search/searchpluginmanager.cpp` `updateNova` | Log when removing or copying a bundled search engine file fails. Before, a failed copy after the delete left the engine without the file, silently. |
+
+## Third-party (exclude, do not patch)
+
+62 of 129 defects are not in qBittorrent code:
+
+- `src/base/3rdparty/lua`, `src/base/3rdparty/luabridge`: 27
+- `/home/runner/work/qBittorrent/Qt/...`, `/home/runner/work/qBittorrent/boost/...`: 26
+- `/usr/include/c++/...`: 9
+
+Recommendation: exclude `src/base/3rdparty/` and toolchain headers in the
+Coverity project settings.
+
+## False positives / intentional (read and confirmed)
+
+| CID | Location | Reason |
+| --- | --- | --- |
+| 1690495 | `src/gui/search/searchwidget.cpp` `generateTabID` | Intentional: `return {};` after an infinite loop only satisfies compilers that warn about a missing return. |
+| 1690493 | `src/gui/transferlistwidget.cpp` `dropEvent` | Intentional: the "Create torrent" loop `break`s after the first entry (commented stub that only handles one file), so its increment is unreachable. |
+| 1690511 | `src/app/filelogger.cpp` `flushLog` | `QFile::flush()` result ignored on a periodic best-effort flush; write errors surface on the next write. |
+| 1690472, 1690518 | `src/base/bittorrent/filterparserthread.cpp` `parseDATFilterFile`, `parseP2PFilterFile` | Buffer offsets are bounds-checked before every read and `memmove`; `memmove` is only reached with `offset > 0`. |
+| 1690521 | `src/gui/optionsdialog.cpp` `on_randomButton_clicked` | `Utils::Random::rand(1024, 65535)` fits in `int`; no overflow. |
+| 1690508 | `src/base/utils/version.h` `toString` | Branch is dead only for some template instantiations (`Mandatory == N`); needed for others. |
+| 1690528 | `src/base/utils/password.cpp` `generate` | Index from `Utils::Random::rand(0, size - 1)` is always in range. |
+| 1690512 | `src/webui/webapplication.cpp` `processAPIRequest` | `controller` is either set from the session or assigned `m_authController`; the null path throws before use. |
+
+## Deferred
+
+| CID | Location | Notes |
+| --- | --- | --- |
+| 1690459 | `src/base/bittorrent/torrentimpl.cpp` `handleFileRenamed` | `fileIndexFromNative()` can return -1 and only `Q_ASSERT` guards it before `m_filePaths.at(fileIndex)`. In practice renames are qBittorrent-initiated for mapped files. A fix must keep `m_renamingFiles` dequeue order consistent, so it needs care. Upstream code. |
+
+## Data races (reviewed 2026-12-01)
+
+No first-party reports. All three (1690505, 1690534, 1690532) are inside
+Boost.Asio (`service_registry.ipp`, `conditionally_enabled_mutex.hpp`).
+
+## Uncaught exception (reviewed 2026-12-01)
+
+| CID | Location | What can throw |
+| --- | --- | --- |
+| 1690453 | `src/app/main.cpp` `main` | `main` catches qBittorrent's `RuntimeError` (and `CommandLineParameterError`). Other `Exception` subclasses that could escape (`InvalidArgument` from `TorrentFilesWatcher::setWatchedFolder`) are caught by their callers: the WebUI uses `catch (...)` and `WatchedFoldersModel::apply()` only passes paths `addFolder` already validated. What remains is allocation failure or a libtorrent error during startup, which is upstream behaviour. |
+| 1690473 | `src/gui/rss/automatedrssdownloader.cpp` `~AutomatedRssDownloader` | Allocation only (saving the rule and settings). |
+| 1690515 | `src/base/bittorrent/sessionimpl.cpp` `~SessionImpl` | Allocation, or libtorrent `system_error` for an invalid handle. The native session is alive for every call and torrents are only removed through qBittorrent, so handles are valid at shutdown. Upstream code. |
+
+Three more reports are in Qt/Boost headers.
+
+## Out-of-bounds (reviewed 2026-12-01)
+
+No first-party reports. All eight are in the vendored Lua and LuaBridge
+sources under `src/base/3rdparty/` (three already marked "Fix Submitted").
+
+## Resource leak (reviewed 2026-12-01)
+
+| CID | Location | Verdict |
+| --- | --- | --- |
+| 1690467 | `src/base/bittorrent/sessionimpl.cpp` `~SessionImpl` | Intentional. The `lt::session_proxy` is deleted by `sessionTerminateThread`; when shutdown times out, the thread is deliberately released and left running until the process exits (commented in the code), since `QThread::terminate()` cannot stop it. |
+
+The other two (1690007, 1690448) are in Boost headers.
+
+## Null dereference (reviewed 2026-12-01)
+
+One first-party report, 1690512 (`processAPIRequest`), a false positive (see
+above). The other six are in Qt, Boost and Lua.
+
+## Not yet reviewed
+
+Remaining first-party findings: the other "Improper use of negative value"
+reports in `torrentimpl.cpp` (1690460, 1690498, 1690499, 1690517, 1690535),
+`~SessionImpl` resource leak (1690467), untrusted loop bound (1690500), the
+`reserve()` performance reports (1690451, 1690464), and the Low-impact
+copy/move performance reports.

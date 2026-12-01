@@ -586,8 +586,20 @@ void SearchPluginManager::updateNova()
         if (getPluginVersion(filePathBundled) <= getPluginVersion(filePathDisk))
             return;
 
-        if (Utils::Fs::removeFile(filePathDisk))
-            Utils::Fs::copyFile(filePathBundled, filePathDisk);
+        if (const auto removeResult = Utils::Fs::removeFile(filePathDisk); !removeResult)
+        {
+            LogMsg(tr("Failed to update search engine file. File: \"%1\". Error: \"%2\".")
+                .arg(filePathDisk.toString(), removeResult.error()), Log::WARNING);
+            return;
+        }
+
+        // The old file is gone at this point, so a failed copy leaves the search engine
+        // without this file. Report it instead of failing silently.
+        if (!Utils::Fs::copyFile(filePathBundled, filePathDisk))
+        {
+            LogMsg(tr("Failed to install search engine file. File: \"%1\".")
+                .arg(filePathDisk.toString()), Log::CRITICAL);
+        }
     };
 
     updateFile(Path(u"helpers.py"_s));
