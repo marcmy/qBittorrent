@@ -48,6 +48,11 @@ Coverity project settings.
 |-----|----------|-------|
 | 1690459 | `src/base/bittorrent/torrentimpl.cpp` `handleFileRenamed` | `fileIndexFromNative()` can return -1 and only `Q_ASSERT` guards it before `m_filePaths.at(fileIndex)`. In practice renames are qBittorrent-initiated for mapped files. A fix must keep `m_renamingFiles` dequeue order consistent, so it needs care. Upstream code. |
 
+## Data races (reviewed 2026-12-01)
+
+No first-party reports. All three (1690505, 1690534, 1690532) are inside
+Boost.Asio (`service_registry.ipp`, `conditionally_enabled_mutex.hpp`).
+
 ## Not yet reviewed
 
 Remaining first-party findings: the other "Improper use of negative value"
