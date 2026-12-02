@@ -1,6 +1,12 @@
 name: CI - Python
 
-on: [pull_request, push]
+on:
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+  push:
+    paths-ignore:
+      - '**/*.md'
 
 permissions: {}
 
