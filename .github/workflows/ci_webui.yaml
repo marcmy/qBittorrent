@@ -3,10 +3,10 @@ name: CI - WebUI
 on:
   pull_request:
     paths-ignore:
-      - '.github/coverity-triage.md'
+      - '**/*.md'
   push:
     paths-ignore:
-      - '.github/coverity-triage.md'
+      - '**/*.md'
 
 permissions: {}
 
