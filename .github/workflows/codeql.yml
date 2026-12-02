@@ -2,8 +2,12 @@ name: CodeQL Advanced
 
 on:
   push:
+    paths-ignore:
+      - '.github/coverity-triage.md'
     branches: [custom/master]
   pull_request:
+    paths-ignore:
+      - '.github/coverity-triage.md'
     branches: [custom/master]
   schedule:
     - cron: "22 13 * * 6"
