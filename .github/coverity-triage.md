@@ -42,12 +42,6 @@ Coverity project settings.
 | 1690528 | `src/base/utils/password.cpp` `generate` | Index from `Utils::Random::rand(0, size - 1)` is always in range. |
 | 1690512 | `src/webui/webapplication.cpp` `processAPIRequest` | `controller` is either set from the session or assigned `m_authController`; the null path throws before use. |
 
-## Deferred
-
-| CID | Location | Notes |
-| --- | --- | --- |
-| 1690459 | `src/base/bittorrent/torrentimpl.cpp` `handleFileRenamed` | `fileIndexFromNative()` can return -1 and only `Q_ASSERT` guards it before `m_filePaths.at(fileIndex)`. In practice renames are qBittorrent-initiated for mapped files. A fix must keep `m_renamingFiles` dequeue order consistent, so it needs care. Upstream code. |
-
 ## Data races (reviewed 2026-12-01)
 
 No first-party reports. All three (1690505, 1690534, 1690532) are inside
@@ -81,10 +75,20 @@ The other two (1690007, 1690448) are in Boost headers.
 One first-party report, 1690512 (`processAPIRequest`), a false positive (see
 above). The other six are in Qt, Boost and Lua.
 
+## Improper use of negative value (reviewed 2026-12-05)
+
+All six are false positives; no code changes.
+
+| CID | Location | Why the value is never negative there |
+| --- | --- | --- |
+| 1690459 | `src/base/bittorrent/torrentimpl.cpp` `handleFileRenamed` | Was deferred. `fileIndexFromNative()` returns -1 only for files missing from `m_indexMap` (pad files). `file_renamed_alert` is only posted for `rename_file()` calls, and qBittorrent only renames files it shows (directly or into `.unwanted`), never pad files. An early return would also be wrong: the handler must still dequeue `m_renamingFiles` to stay in step. The `Q_ASSERT` is the right guard. |
+| 1690498 | `src/base/bittorrent/torrentimpl.cpp` `applyFirstLastPiecePriority` | `filePieces()` returns an empty range (where `last()` is -1) only for an invalid index or a zero-size file. Indices here are valid, and a zero-size file gives `numPieces == 0`, so no piece is indexed. |
+| 1690499 | `src/base/bittorrent/torrentimpl.cpp` `updateProgress` | `fileIndicesForPiece()` only appends indices it found in `m_nativeIndexes`. |
+| 1690517, 1690535 | `src/base/bittorrent/torrentimpl.cpp` constructor, `endReceivedMetadataHandling` | The priority vectors are resized to `num_files()` before being indexed with native file indices, which are always in range. |
+| 1690460 | `src/gui/addnewtorrentdialog.cpp` `setupTreeview` | `contentLayoutComboBox->currentIndex()` is -1 only for an empty combo; it's filled from the `.ui` file and given an explicit index. The native-index lookup is bounds-checked. |
+
 ## Not yet reviewed
 
-Remaining first-party findings: the other "Improper use of negative value"
-reports in `torrentimpl.cpp` (1690460, 1690498, 1690499, 1690517, 1690535),
-`~SessionImpl` resource leak (1690467), untrusted loop bound (1690500), the
+Remaining first-party findings: untrusted loop bound (1690500), the
 `reserve()` performance reports (1690451, 1690464), and the Low-impact
 copy/move performance reports.
