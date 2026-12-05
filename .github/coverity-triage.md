@@ -87,8 +87,15 @@ All six are false positives; no code changes.
 | 1690517, 1690535 | `src/base/bittorrent/torrentimpl.cpp` constructor, `endReceivedMetadataHandling` | The priority vectors are resized to `num_files()` before being indexed with native file indices, which are always in range. |
 | 1690460 | `src/gui/addnewtorrentdialog.cpp` `setupTreeview` | `contentLayoutComboBox->currentIndex()` is -1 only for an empty combo; it's filled from the `.ui` file and given an explicit index. The native-index lookup is bounds-checked. |
 
+## Loop bound and `reserve()` (reviewed 2026-12-05)
+
+All three are false positives; no code changes.
+
+| CID | Location | Reason |
+| --- | --- | --- |
+| 1690500 | `src/base/bittorrent/sessionimpl.cpp` constructor | "Untrusted loop bound" is the random SSL port: `while (m_sslPort == port())` redraws from 1024-65535 until it differs from the listen port, which almost always takes zero or one retry. |
+| 1690451, 1690464 | `src/base/bittorrent/sessionimpl.cpp` `downloadMetadata`, `addTorrent_impl` | Each `reserve(size() + n)` runs once per add on a fresh `lt::add_torrent_params`, not in a loop, so the exact-size reallocation pattern Coverity looks for cannot repeat. At most two such reserves happen per add (extra trackers, then trackers from URL). |
+
 ## Not yet reviewed
 
-Remaining first-party findings: untrusted loop bound (1690500), the
-`reserve()` performance reports (1690451, 1690464), and the Low-impact
-copy/move performance reports.
+Remaining first-party findings: the Low-impact copy/move performance reports.
