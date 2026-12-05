@@ -96,6 +96,19 @@ All three are false positives; no code changes.
 | 1690500 | `src/base/bittorrent/sessionimpl.cpp` constructor | "Untrusted loop bound" is the random SSL port: `while (m_sslPort == port())` redraws from 1024-65535 until it differs from the listen port, which almost always takes zero or one retry. |
 | 1690451, 1690464 | `src/base/bittorrent/sessionimpl.cpp` `downloadMetadata`, `addTorrent_impl` | Each `reserve(size() + n)` runs once per add on a fresh `lt::add_torrent_params`, not in a loop, so the exact-size reallocation pattern Coverity looks for cannot repeat. At most two such reserves happen per add (extra trackers, then trackers from URL). |
 
+## Low-impact performance reports (reviewed 2026-12-05)
+
+No code changes. All 44 are in upstream qBittorrent code, and none is on a
+path where the copy matters, so changing them would only add merge conflicts
+with upstream.
+
+| CIDs | Report | Verdict |
+| --- | --- | --- |
+| 1690444, 1690449, 1690450, 1690458, 1690462, 1690463, 1690465, 1690474, 1690475, 1690476, 1690478, 1690482, 1690484, 1690485, 1690486, 1690487, 1690488, 1690491, 1690509, 1690513, 1690525, 1690527 | Big parameter passed by value | Mostly sink parameters (`LoadTorrentParams`, `AddTorrentParams`, resume data) taken by value and then `std::move`d into place, e.g. `SessionImpl::createTorrent` -> `TorrentImpl::TorrentImpl` -> `m_ltAddTorrentParams`. That is the idiomatic pattern; the rest run once per torrent add or save. |
+| 1690440, 1690442, 1690445, 1690446, 1690456, 1690457, 1690461, 1690468, 1690469, 1690470, 1690496, 1690501, 1690503, 1690507, 1690519, 1690530, 1690531, 1690533 | Variable copied when it could be moved | Mostly Qt containers (`QVariantMap`, `QString`, `QList`), which are copy-on-write, so the "copy" is an atomic reference-count increment. That includes the WebUI sync code that runs about once a second. The rest are once-per-event (RSS parsing, torrent creation, tracker announce responses). |
+| 1690441, 1690502, 1690516 | Use of auto that causes a copy | Copy-on-write Qt values in dialog and fast-resume-rejected handlers. |
+| 1690471 | Missing move assignment operator | `RSS::AutoDownloadRule` holds a single `QSharedDataPointer`; copy assignment is a reference-count increment. |
+
 ## Not yet reviewed
 
-Remaining first-party findings: the Low-impact copy/move performance reports.
+Nothing outstanding as of the 2026-12-05 scan.
