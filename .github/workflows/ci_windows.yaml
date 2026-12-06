@@ -310,6 +310,16 @@ jobs:
             throw "Remove content regression failed with exit code $LASTEXITCODE"
           }
 
+      - name: Test metadata reannounce
+        run: |
+          python -u test/metadata_reannounce.py `
+            --exe build/qbittorrent.exe `
+            --root "${{ runner.temp }}/qbittorrent-metadata-reannounce-${{ github.run_id }}-${{ github.run_attempt }}"
+          if ($LASTEXITCODE -ne 0)
+          {
+            throw "Metadata reannounce regression failed with exit code $LASTEXITCODE"
+          }
+
       - name: Show sccache stats
         if: always()
         continue-on-error: true

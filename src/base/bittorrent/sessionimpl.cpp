@@ -128,6 +128,7 @@ const Path CATEGORIES_FILE_NAME {u"categories.json"_s};
 const Path ADDITIONAL_TRACKERS_FROM_URL_FILE_NAME {u"additional_trackers_from_url.txt"_s};
 const int MAX_PROCESSING_RESUMEDATA_COUNT = 50;
 const std::chrono::seconds FREEDISKSPACE_CHECK_TIMEOUT = 30s;
+const std::chrono::milliseconds METADATA_REANNOUNCE_INTERVAL = 5min;
 
 namespace
 {
@@ -652,6 +653,7 @@ SessionImpl::SessionImpl(QObject *parent)
     , m_recentErroredTorrentsTimer {new QTimer(this)}
     , m_freeDiskSpaceChecker {new FreeDiskSpaceChecker(savePath())}
     , m_freeDiskSpaceCheckingTimer {new QTimer(this)}
+    , m_metadataReannounceTimer {new QTimer(this)}
     , m_backupTorrentFilesRegistry {new KeyValueDataStorage(u"BackupTorrentFiles"_s, this)}
 {
     m_shareLimits = {
@@ -1810,6 +1812,10 @@ void SessionImpl::endStartup(ResumeSessionContext *context)
         });
         m_wakeupCheckTimestamp.start();
         wakeupCheckTimer->start(30s);
+
+        m_metadataReannounceTimer->setSingleShot(true);
+        connect(m_metadataReannounceTimer, &QTimer::timeout, this, &SessionImpl::reannounceNextMetadataDownload);
+        m_metadataReannounceTimer->start(METADATA_REANNOUNCE_INTERVAL);
 
         m_isRestored = true;
         emit startupProgressUpdated(100);
@@ -5274,6 +5280,54 @@ void SessionImpl::setReannounceWhenAddressChangedEnabled(const bool enabled)
         return;
 
     m_isReannounceWhenAddressChangedEnabled = enabled;
+}
+
+// Torrents without metadata often depend on peers that are online only briefly, so look for
+// peers more often than the regular announce intervals do. Announces are spread evenly over
+// `METADATA_REANNOUNCE_INTERVAL` to avoid sending bursts of DHT and tracker requests.
+void SessionImpl::reannounceNextMetadataDownload()
+{
+    const auto isDownloadingMetadata = [](const TorrentImpl *torrent)
+    {
+        const TorrentState state = torrent->state();
+        return (state == TorrentState::DownloadingMetadata) || (state == TorrentState::ForcedDownloadingMetadata);
+    };
+
+    if (m_metadataReannounceQueue.isEmpty())
+    {
+        for (const TorrentImpl *torrent : asConst(m_torrents))
+        {
+            if (isDownloadingMetadata(torrent))
+                m_metadataReannounceQueue.append(torrent->id());
+        }
+
+        m_metadataReannounceDelay = METADATA_REANNOUNCE_INTERVAL / std::max<qsizetype>(1, m_metadataReannounceQueue.size());
+    }
+
+    m_metadataReannounceTimer->start(m_metadataReannounceDelay);
+
+    if (m_metadataReannounceQueue.isEmpty())
+        return;
+
+    const TorrentImpl *torrent = m_torrents.value(m_metadataReannounceQueue.takeFirst());
+    if (isPaused() || !torrent || !isDownloadingMetadata(torrent))
+        return;
+
+    try
+    {
+        const lt::torrent_handle nativeHandle = torrent->nativeHandle();
+
+        // Failing trackers keep their own retry schedule. Unlike a user-initiated reannounce,
+        // this one respects the minimum interval requested by trackers.
+        for (const TrackerEntryStatus &tracker : asConst(torrent->trackers()))
+        {
+            if (tracker.state == TrackerEndpointState::Working)
+                nativeHandle.force_reannounce(0, tracker.url.toStdString());
+        }
+
+        nativeHandle.force_dht_announce();
+    }
+    catch (const std::exception &) {}
 }
 
 void SessionImpl::reannounceToAllTrackers() const
