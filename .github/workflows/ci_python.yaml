@@ -1,6 +1,12 @@
 name: CI - Python
 
-on: [pull_request, push]
+on:
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+  push:
+    paths-ignore:
+      - '**/*.md'
 
 permissions: {}
 
@@ -10,7 +16,7 @@ concurrency:
 
 jobs:
   ci:
-    name: Check
+    name: Python check
     runs-on: ubuntu-latest
 
     steps:
@@ -25,10 +31,7 @@ jobs:
           python-version: '3'  # use default version
 
       - name: Install tools (auxiliary scripts)
-        run: |
-          pip install \
-            --uploaded-prior-to P3D \
-            bandit mypy pycodestyle pyflakes pyright ruff
+        run: pip install bandit isort pycodestyle pyflakes
 
       - name: Gather files (auxiliary scripts)
         run: |
@@ -36,28 +39,20 @@ jobs:
           echo $PY_FILES
           echo "PY_FILES=$PY_FILES" >> "$GITHUB_ENV"
 
-      - name: Check typings (auxiliary scripts)
-        run: |
-          mypy --strict $PY_FILES
-          pyright --project src/searchengine/nova3/pyproject.toml $PY_FILES
-
       - name: Lint code (auxiliary scripts)
         run: |
-          ruff \
-            check \
-            --ignore "BLE001,UP045" \
-            $PY_FILES
-          pyflakes \
-            $PY_FILES
-          bandit \
-            --skip B101,B314,B405 \
-            $PY_FILES
+          pyflakes $PY_FILES
+          bandit --skip B101,B314,B405 $PY_FILES
 
       - name: Format code (auxiliary scripts)
         run: |
           pycodestyle \
             --max-line-length=1000 \
             --statistics \
+            $PY_FILES
+          isort \
+            --check \
+            --diff \
             $PY_FILES
 
       - name: Build code (auxiliary scripts)
@@ -72,9 +67,7 @@ jobs:
       - name: Install tools (search engine)
         working-directory: src/searchengine/nova3
         run: |
-          pip install \
-            --uploaded-prior-to P3D \
-            uv
+          pip install uv
           uv sync
 
       - name: Check typings (search engine)

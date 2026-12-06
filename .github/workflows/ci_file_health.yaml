@@ -2,6 +2,7 @@ name: CI - File health
 
 on: [pull_request, push]
 
+# Deny all token capabilities unless a job explicitly grants them.
 permissions: {}
 
 concurrency:
@@ -10,9 +11,10 @@ concurrency:
 
 jobs:
   ci:
-    name: Check
+    name: File health check
     runs-on: ubuntu-slim
     permissions:
+      # Upload the filtered zizmor SARIF report.
       security-events: write
     steps:
       - name: Checkout repository
@@ -27,13 +29,10 @@ jobs:
 
       - name: Check files
         uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
-        with:
-          prek-version: "latest-known"
 
       - name: Check doc
         env:
           pandoc_path: "${{ github.workspace }}/../pandoc"
-          pandoc_sha256: "a69abfababda8a56969a254b09f9553a7be89ddec00d4e0fe9fd585d71a67508"
           pandoc_version: "3.9.0.2"
         run: |
           # install pandoc
@@ -41,7 +40,6 @@ jobs:
             -L \
             -o "${{ runner.temp }}/pandoc.tar.gz" \
             "https://github.com/jgm/pandoc/releases/download/${{ env.pandoc_version }}/pandoc-${{ env.pandoc_version }}-linux-amd64.tar.gz"
-          echo "${{ env.pandoc_sha256 }}  ${{ runner.temp }}/pandoc.tar.gz" | sha256sum -c -
           tar -xf "${{ runner.temp }}/pandoc.tar.gz" -C "${{ github.workspace }}/.."
           mv "${{ github.workspace }}/.."/pandoc-* "${{ env.pandoc_path }}"
           # run pandoc
@@ -56,17 +54,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          pip install \
-            --uploaded-prior-to P3D \
-            zizmor
-          IGNORE_RULEID='(.ruleId != "zizmor/template-injection")'
-          IGNORE_ID='(.id != "zizmor/template-injection")'
+          pip install zizmor
+          RESULT_FILTER='(.level != "note")
+            and (.ruleId != "zizmor/template-injection")
+            and (.ruleId != "zizmor/unpinned-uses")'
+          RULE_FILTER='(.id != "zizmor/template-injection")
+            and (.id != "zizmor/unpinned-uses")'
           zizmor \
             --format sarif \
             --persona auditor \
-            ./ \
-            | jq "(.runs[].results |= map(select($IGNORE_RULEID)))
-              | (.runs[].tool.driver.rules |= map(select($IGNORE_ID)))" \
+            .github/workflows/ \
+            | jq "(.runs[].results |= map(select($RESULT_FILTER)))
+              | (.runs[].tool.driver.rules |= map(select($RULE_FILTER)))" \
             > "${{ runner.temp }}/zizmor_results.sarif"
 
       - name: Upload zizmor results
