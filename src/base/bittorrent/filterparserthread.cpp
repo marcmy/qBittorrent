@@ -150,8 +150,12 @@ int FilterParserThread::parseDATFilterFile()
 
     while (true)
     {
-        bytesRead = file.read(buffer.data() + offset, BUFFER_SIZE - offset - 1);
-        if (bytesRead < 0)
+        // Keep the read and its terminating byte within the buffer.
+        if ((offset < 0) || (offset >= BUFFER_SIZE))
+            break;
+        const int bytesToRead = BUFFER_SIZE - offset - 1;
+        bytesRead = file.read(buffer.data() + offset, bytesToRead);
+        if ((bytesRead < 0) || (bytesRead > bytesToRead))
             break;
         const int dataSize = bytesRead + offset;
         if ((bytesRead == 0) && (dataSize == 0))
@@ -187,7 +191,8 @@ int FilterParserThread::parseDATFilterFile()
                 // read the next chunk from file
                 // but first move(copy) the leftover data to the front of the buffer
                 offset = dataSize - start;
-                memmove(buffer.data(), buffer.data() + start, offset);
+                if (offset > 0)
+                    memmove(buffer.data(), buffer.data() + start, static_cast<std::size_t>(offset));
                 break;
             }
 
@@ -326,8 +331,12 @@ int FilterParserThread::parseP2PFilterFile()
 
     while (true)
     {
-        bytesRead = file.read(buffer.data() + offset, BUFFER_SIZE - offset - 1);
-        if (bytesRead < 0)
+        // Keep the read and its terminating byte within the buffer.
+        if ((offset < 0) || (offset >= BUFFER_SIZE))
+            break;
+        const int bytesToRead = BUFFER_SIZE - offset - 1;
+        bytesRead = file.read(buffer.data() + offset, bytesToRead);
+        if ((bytesRead < 0) || (bytesRead > bytesToRead))
             break;
         const int dataSize = bytesRead + offset;
         if ((bytesRead == 0) && (dataSize == 0))
@@ -363,7 +372,8 @@ int FilterParserThread::parseP2PFilterFile()
                 // read the next chunk from file
                 // but first move(copy) the leftover data to the front of the buffer
                 offset = dataSize - start;
-                memmove(buffer.data(), buffer.data() + start, offset);
+                if (offset > 0)
+                    memmove(buffer.data(), buffer.data() + start, static_cast<std::size_t>(offset));
                 break;
             }
 
@@ -733,7 +743,7 @@ int FilterParserThread::trim(char *const data, const int start, const int end)
 
     for (int i = start; i <= end; ++i)
     {
-        if (isspace(data[i]) != 0)
+        if (isspace(static_cast<unsigned char>(data[i])) != 0)
         {
             data[i] = '\0';
         }
@@ -746,7 +756,7 @@ int FilterParserThread::trim(char *const data, const int start, const int end)
 
     for (int i = end; i >= start; --i)
     {
-        if (isspace(data[i]) != 0)
+        if (isspace(static_cast<unsigned char>(data[i])) != 0)
             data[i] = '\0';
         else
             break;

@@ -215,13 +215,13 @@ BitTorrent::LoadResumeDataResult BitTorrent::BencodeResumeDataStorage::load(cons
 
     const auto resumeDataReadResult = Utils::IO::readFile(fastresumePath, -1);
     if (!resumeDataReadResult)
-        return nonstd::unexpected(resumeDataReadResult.error().message);
+        return nonstd::make_unexpected(resumeDataReadResult.error().message);
 
     const auto metadataReadResult = Utils::IO::readFile(torrentFilePath, torrentSizeLimit);
     if (!metadataReadResult)
     {
         if (metadataReadResult.error().status != Utils::IO::ReadError::NotExist)
-            return nonstd::unexpected(metadataReadResult.error().message);
+            return nonstd::make_unexpected(metadataReadResult.error().message);
     }
 
     const QByteArray data = resumeDataReadResult.value();
@@ -294,16 +294,17 @@ BitTorrent::LoadResumeDataResult BitTorrent::BencodeResumeDataStorage::loadTorre
     const lt::bdecode_node resumeDataRoot = lt::bdecode(data, ec
             , nullptr, pref->getBdecodeDepthLimit(), pref->getBdecodeTokenLimit());
     if (ec)
-        return nonstd::unexpected(tr("Cannot parse resume data: %1").arg(QString::fromStdString(ec.message())));
+        return nonstd::make_unexpected(tr("Cannot parse resume data: %1").arg(QString::fromStdString(ec.message())));
 
     if (resumeDataRoot.type() != lt::bdecode_node::dict_t)
-        return nonstd::unexpected(tr("Cannot parse resume data: invalid format"));
+        return nonstd::make_unexpected(tr("Cannot parse resume data: invalid format"));
 
     LoadTorrentParams torrentParams;
     torrentParams.category = fromLTString(resumeDataRoot.dict_find_string_value("qBt-category"));
     torrentParams.name = fromLTString(resumeDataRoot.dict_find_string_value("qBt-name"));
     torrentParams.comment = fromLTString(resumeDataRoot.dict_find_string_value("qBt-comment"));
     torrentParams.hasFinishedStatus = resumeDataRoot.dict_find_int_value("qBt-seedStatus");
+    torrentParams.hasFinishedStorage = resumeDataRoot.dict_find_int_value("qBt-finishedStorage");
     torrentParams.firstLastPiecePriority = resumeDataRoot.dict_find_int_value("qBt-firstLastPiecePriority");
 
     const lt::string_view ratioLimitString = resumeDataRoot.dict_find_string_value("qBt-ratioLimit");
@@ -368,17 +369,17 @@ BitTorrent::LoadResumeDataResult BitTorrent::BencodeResumeDataStorage::loadTorre
 
     p = lt::read_resume_data(resumeDataRoot, ec);
     if (ec)
-        return nonstd::unexpected(tr("Cannot parse resume data: %1").arg(QString::fromStdString(ec.message())));
+        return nonstd::make_unexpected(tr("Cannot parse resume data: %1").arg(QString::fromStdString(ec.message())));
 
     if (!metadata.isEmpty())
     {
         const lt::bdecode_node torrentInfoRoot = lt::bdecode(metadata, ec
                 , nullptr, pref->getBdecodeDepthLimit(), pref->getBdecodeTokenLimit());
         if (ec)
-            return nonstd::unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
+            return nonstd::make_unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
 
         if (torrentInfoRoot.type() != lt::bdecode_node::dict_t)
-            return nonstd::unexpected(tr("Cannot parse torrent info: invalid format"));
+            return nonstd::make_unexpected(tr("Cannot parse torrent info: invalid format"));
 
 #if LIBTORRENT_VERSION_NUM >= 20100
         const lt::load_torrent_limits limits {
@@ -388,7 +389,7 @@ BitTorrent::LoadResumeDataResult BitTorrent::BencodeResumeDataStorage::loadTorre
             .max_directory_depth = pref->getLoadTorrentMaxDirectoryDepth()};
         const lt::add_torrent_params atp = lt::load_torrent_parsed(torrentInfoRoot, ec, limits);
         if (ec)
-            return nonstd::unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
+            return nonstd::make_unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
 
         p.ti = atp.ti;
         p.creation_date = atp.creation_date;
@@ -397,7 +398,7 @@ BitTorrent::LoadResumeDataResult BitTorrent::BencodeResumeDataStorage::loadTorre
 #else
         const auto torrentInfo = std::make_shared<lt::torrent_info>(torrentInfoRoot, ec);
         if (ec)
-            return nonstd::unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
+            return nonstd::make_unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
 
         p.ti = torrentInfo;
 #endif
@@ -409,14 +410,14 @@ BitTorrent::LoadResumeDataResult BitTorrent::BencodeResumeDataStorage::loadTorre
         if (!p.info_hash.is_all_zeros() && (p.info_hash != p.ti->info_hash()))
 #endif
         {
-            return nonstd::unexpected(tr("Mismatching info-hash detected in resume data"));
+            return nonstd::make_unexpected(tr("Mismatching info-hash detected in resume data"));
         }
     }
 
     p.save_path = Profile::instance()->fromPortablePath(
                 Path(fromLTString(p.save_path))).toString().toStdString();
     if (p.save_path.empty())
-        return nonstd::unexpected(tr("Corrupted resume data: %1").arg(tr("save_path is invalid")));
+        return nonstd::make_unexpected(tr("Corrupted resume data: %1").arg(tr("save_path is invalid")));
 
     torrentParams.stopped = (p.flags & lt::torrent_flags::paused) && !(p.flags & lt::torrent_flags::auto_managed);
     torrentParams.operatingMode = (p.flags & lt::torrent_flags::paused) || (p.flags & lt::torrent_flags::auto_managed)
@@ -430,7 +431,7 @@ BitTorrent::LoadResumeDataResult BitTorrent::BencodeResumeDataStorage::loadTorre
 
     const bool hasMetadata = (p.ti && p.ti->is_valid());
     if (!hasMetadata && !resumeDataRoot.dict_find("info-hash"))
-        return nonstd::unexpected(tr("Resume data is invalid: neither metadata nor info-hash was found"));
+        return nonstd::make_unexpected(tr("Resume data is invalid: neither metadata nor info-hash was found"));
 
     return torrentParams;
 }
@@ -581,6 +582,7 @@ namespace
         data["qBt-name"] = m_resumeData.name.toStdString();
         data["qBt-comment"] = m_resumeData.comment.toStdString();
         data["qBt-seedStatus"] = m_resumeData.hasFinishedStatus;
+        data["qBt-finishedStorage"] = m_resumeData.hasFinishedStorage;
         data["qBt-contentLayout"] = Utils::String::fromEnum(m_resumeData.contentLayout).toStdString();
         data["qBt-firstLastPiecePriority"] = m_resumeData.firstLastPiecePriority;
         data["qBt-stopCondition"] = Utils::String::fromEnum(m_resumeData.stopCondition).toStdString();
