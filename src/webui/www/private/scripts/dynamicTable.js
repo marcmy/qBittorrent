@@ -1151,6 +1151,7 @@ window.qBittorrent.DynamicTable ??= (() => {
             this.newColumn("infohash_v2", "", "QBT_TR_JS(Info Hash v2)QBT_TR[CONTEXT=TransferListModel]", 100, false);
             this.newColumn("reannounce", "", "QBT_TR_JS(Reannounce In)QBT_TR[CONTEXT=TransferListModel]", 100, false);
             this.newColumn("private", "", "QBT_TR_JS(Private)QBT_TR[CONTEXT=TransferListModel]", 100, false);
+            this.newColumn("super_seeding", "", "QBT_TR_JS(Super Seeding)QBT_TR[CONTEXT=TransferListModel]", 100, false);
 
             this.columns["state_icon"].dataProperties[0] = "state";
             this.columns["name"].dataProperties.push("state");
@@ -1273,6 +1274,18 @@ window.qBittorrent.DynamicTable ??= (() => {
                 const infohash = (sourceInfohash !== "") ? sourceInfohash : "QBT_TR_JS(N/A)QBT_TR[CONTEXT=TransferListDelegate]";
                 td.textContent = infohash;
                 td.title = infohash;
+            };
+
+            const displayYesNo = function(td, row) {
+                const hasMetadata = row["full_data"].has_metadata;
+                const value = this.getRowValue(row);
+                const string = hasMetadata
+                    ? (value
+                        ? "QBT_TR_JS(Yes)QBT_TR[CONTEXT=PropertiesWidget]"
+                        : "QBT_TR_JS(No)QBT_TR[CONTEXT=PropertiesWidget]")
+                    : "QBT_TR_JS(N/A)QBT_TR[CONTEXT=PropertiesWidget]";
+                td.textContent = string;
+                td.title = string;
             };
 
             // state_icon
@@ -1538,18 +1551,9 @@ window.qBittorrent.DynamicTable ??= (() => {
                 td.title = time;
             };
 
-            // private
-            this.columns["private"].updateTd = function(td, row) {
-                const hasMetadata = row["full_data"].has_metadata;
-                const isPrivate = this.getRowValue(row);
-                const string = hasMetadata
-                    ? (isPrivate
-                        ? "QBT_TR_JS(Yes)QBT_TR[CONTEXT=PropertiesWidget]"
-                        : "QBT_TR_JS(No)QBT_TR[CONTEXT=PropertiesWidget]")
-                    : "QBT_TR_JS(N/A)QBT_TR[CONTEXT=PropertiesWidget]";
-                td.textContent = string;
-                td.title = string;
-            };
+            // private, super_seeding
+            this.columns["private"].updateTd = displayYesNo;
+            this.columns["super_seeding"].updateTd = displayYesNo;
         }
 
         applyFilter(row, filterName, category, tag, trackerHost, filterTerms) {
@@ -3141,15 +3145,13 @@ window.qBittorrent.DynamicTable ??= (() => {
                 if (checkbox === null) {
                     checkbox = document.createElement("input");
                     checkbox.type = "checkbox";
-                    checkbox.dataset.id = row.rowId;
                     checkbox.addEventListener("click", (e) => {
-                        const targetId = e.target.dataset.id;
-                        const row = window.qBittorrent.RssDownloader.rssDownloaderRulesTable.getRow(targetId);
-                        window.qBittorrent.RssDownloader.rssDownloaderRulesTable.updateRowData({
-                            rowId: row.rowId,
+                        const rowId = td.parentElement.rowId;
+                        this.updateRowData({
+                            rowId: rowId,
                             checked: checkbox.checked
                         });
-                        window.qBittorrent.RssDownloader.modifyRuleState(row.full_data.name, "enabled", checkbox.checked);
+                        window.qBittorrent.RssDownloader.modifyRuleState(this.getRow(rowId).full_data.name, "enabled", checkbox.checked);
                         e.stopPropagation();
                     });
 
@@ -3198,12 +3200,9 @@ window.qBittorrent.DynamicTable ??= (() => {
                 if (checkbox === null) {
                     checkbox = document.createElement("input");
                     checkbox.type = "checkbox";
-                    checkbox.dataset.id = row.rowId;
                     checkbox.addEventListener("click", (e) => {
-                        const targetId = e.target.dataset.id;
-                        const row = window.qBittorrent.RssDownloader.rssDownloaderFeedSelectionTable.getRow(targetId);
-                        window.qBittorrent.RssDownloader.rssDownloaderFeedSelectionTable.updateRowData({
-                            rowId: row.rowId,
+                        this.updateRowData({
+                            rowId: td.parentElement.rowId,
                             checked: checkbox.checked
                         });
                         e.stopPropagation();

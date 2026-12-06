@@ -273,6 +273,7 @@ int TransferListSortModel::compare(const QModelIndex &left, const QModelIndex &r
 
     case TransferListModel::TR_PRIVATE:
     case TransferListModel::TR_AUTO_TMM:
+    case TransferListModel::TR_SUPER_SEEDING:
         return compareAsBool(leftValue, rightValue);
 
     case TransferListModel::TR_PEERS:
