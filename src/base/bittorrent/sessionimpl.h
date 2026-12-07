@@ -681,6 +681,8 @@ namespace BitTorrent
         void updateTrackersFromURL();
         void updateTrackersFromFile();
 
+        void reannounceNextMetadataDownload();
+
         CachedSettingValue<QString> m_DHTBootstrapNodes;
         CachedSettingValue<QString> m_webTorrentSTUNServer;
         CachedSettingValue<bool> m_isDHTEnabled;
@@ -921,6 +923,10 @@ namespace BitTorrent
         FreeDiskSpaceChecker *m_freeDiskSpaceChecker = nullptr;
         QTimer *m_freeDiskSpaceCheckingTimer = nullptr;
         qint64 m_freeDiskSpace = -1;
+
+        QTimer *m_metadataReannounceTimer = nullptr;
+        QList<TorrentID> m_metadataReannounceQueue;
+        std::chrono::milliseconds m_metadataReannounceDelay {};
 
         ShareLimits m_shareLimits;
 
