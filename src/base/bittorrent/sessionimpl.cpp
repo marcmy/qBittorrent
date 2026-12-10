@@ -775,7 +775,7 @@ SessionImpl::~SessionImpl()
 
     if (m_torrentsQueueChanged)
     {
-        m_nativeSession->post_torrent_updates();
+        postTorrentUpdates();
         m_torrentsQueueChanged = false;
         m_needSaveTorrentsQueue = true;
     }
@@ -1536,7 +1536,7 @@ void SessionImpl::prepareStartup()
 
         if (!m_refreshEnqueued)
         {
-            m_nativeSession->post_torrent_updates();
+            postTorrentUpdates();
             m_refreshEnqueued = true;
         }
 
@@ -2512,6 +2512,12 @@ void SessionImpl::populateAdditionalTrackers()
 void SessionImpl::populateAdditionalTrackersFromURL()
 {
     m_additionalTrackerEntriesFromURL = parseTrackerEntries(additionalTrackersFromURL());
+}
+
+void SessionImpl::postTorrentUpdates()
+{
+    // Query torrent progress with piece granularity
+    m_nativeSession->post_torrent_updates(lt::status_flags_t::all() & ~lt::torrent_handle::query_accurate_download_counters);
 }
 
 void SessionImpl::processTorrentShareLimits(TorrentImpl *torrent)
@@ -6183,7 +6189,7 @@ void SessionImpl::enqueueRefresh()
 
     QTimer::singleShot(refreshInterval(), Qt::CoarseTimer, this, [this]
     {
-        m_nativeSession->post_torrent_updates();
+        postTorrentUpdates();
         m_nativeSession->post_session_stats();
 
         if (m_torrentsQueueChanged)
