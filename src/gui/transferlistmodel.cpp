@@ -498,7 +498,7 @@ QVariant TransferListModel::internalValue(const BitTorrent::Torrent *torrent, co
     case TR_AUTO_TMM:
         return torrent->isAutoTMMEnabled();
     case TR_ADD_DATE:
-        return torrent->addedTime();
+        return alt ? QVariant::fromValue(torrent->id()) : QVariant(torrent->addedTime());
     case TR_SEED_DATE:
         return torrent->completedTime();
     case TR_TRACKER:
