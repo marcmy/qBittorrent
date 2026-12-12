@@ -17,7 +17,9 @@ API = "https://api.github.com/repos/marcmy/libtorrent"
 WORKFLOW = "custom-windows-fast.yml"
 BRANCH = "custom/qbittorrent-2.1"
 MANIFEST = "libtorrent-ci.json"
-MAX_BYTES = 1 << 30
+MAX_DOWNLOAD_BYTES = 1 << 30
+# The MSVC library embeds debug information and can exceed the download cap once expanded.
+MAX_EXTRACTED_BYTES = 1536 << 20
 CONFIG = "windows-x64-msvc-relwithdebinfo-cxx20-static-md-cfg-webtorrent-no-deprecated-v1"
 
 
@@ -99,7 +101,7 @@ def find_artifact(commit):
 def extract_verified(archive, expected, out):
     with ZipFile(archive) as z:
         members = z.infolist()
-        if len(members) > 25000 or sum(m.file_size for m in members) > MAX_BYTES:
+        if len(members) > 25000 or sum(m.file_size for m in members) > MAX_EXTRACTED_BYTES:
             raise ValueError("Install archive exceeds extraction limits")
         manifest = z.getinfo(MANIFEST)
         if manifest.file_size > 8192 or json.loads(z.read(manifest)) != expected:
@@ -127,7 +129,7 @@ def extract_verified(archive, expected, out):
 def reuse(expected, install):
     run_id, artifact = find_artifact(expected["commit"])
     digest = artifact.get("digest") or ""
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest) or artifact["size_in_bytes"] > MAX_BYTES:
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest) or artifact["size_in_bytes"] > MAX_DOWNLOAD_BYTES:
         raise ValueError("Missing artifact digest or invalid archive size")
     install.parent.mkdir(parents=True, exist_ok=True)
     if install.exists():
@@ -140,7 +142,7 @@ def reuse(expected, install):
                 total = 0
                 while data := source.read(1 << 20):
                     total += len(data)
-                    if total > MAX_BYTES:
+                    if total > MAX_DOWNLOAD_BYTES:
                         raise ValueError("Download exceeds archive size limit")
                     target.write(data)
         if f"sha256:{sha256(archive)}" != digest:

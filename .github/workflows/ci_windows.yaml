@@ -8,7 +8,6 @@ on:
       - opened
       - synchronize
       - reopened
-      - ready_for_review
   push:
     branches:
       - custom/master
@@ -33,6 +32,11 @@ on:
         required: false
         default: custom/master
         type: string
+      verify_libtorrent_artifact:
+        description: Require a verified libtorrent artifact without using the installed cache
+        required: false
+        default: false
+        type: boolean
       publish_to_scoop:
         description: Allow Scoop publication after successful production build
         required: false
@@ -221,6 +225,7 @@ jobs:
 
       - name: Cache installed custom libtorrent
         id: libtorrent-cache
+        if: ${{ !inputs.verify_libtorrent_artifact }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.libtorrent_install_path }}
@@ -233,8 +238,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python .github/scripts/libtorrent-ci-artifact.py reuse --commit "${{ steps.libtorrent-revision.outputs.sha }}" --vcpkg "${{ steps.vcpkg-revision.outputs.sha }}" --triplet "${{ env.vcpkg_triplet }}" --boost "${{ env.boost_path }}" --install "${{ env.libtorrent_install_path }}"
 
+      - name: Require live libtorrent artifact reuse
+        if: inputs.verify_libtorrent_artifact && steps.libtorrent-artifact.outputs.reused != 'true'
+        run: throw 'No matching verified libtorrent artifact was reused; see the preceding step.'
+
       - name: Build and install custom libtorrent
-        if: steps.libtorrent-cache.outputs.cache-hit != 'true' && steps.libtorrent-artifact.outputs.reused != 'true'
+        if: ${{ !inputs.verify_libtorrent_artifact && steps.libtorrent-cache.outputs.cache-hit != 'true' && steps.libtorrent-artifact.outputs.reused != 'true' }}
         run: |
           cd "${{ env.libtorrent_path }}"
           git submodule update --init --recursive --depth 1
@@ -439,7 +448,7 @@ jobs:
     needs: ci
     if: >-
       github.ref == 'refs/heads/custom/master' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_to_scoop))
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_to_scoop && !inputs.verify_libtorrent_artifact))
     runs-on: ubuntu-latest
     environment: scoop-bucket
     permissions:
