@@ -52,6 +52,45 @@ class InstallArtifactTests(unittest.TestCase):
             artifact.reuse(manifest, install)
             self.assertTrue((install / "lib/torrent-rasterbar.lib").is_file())
 
+    def test_expanded_install_can_exceed_download_cap(self):
+        manifest = {"commit": "1" * 40}
+        data = self.bundle(manifest)
+        with tempfile.TemporaryDirectory() as work, patch.object(
+            artifact, "MAX_DOWNLOAD_BYTES", 8
+        ), patch.object(artifact, "MAX_EXTRACTED_BYTES", 128):
+            install = Path(work)
+            artifact.extract_verified(io.BytesIO(data), manifest, install)
+            self.assertEqual((install / "lib/torrent-rasterbar.lib").read_bytes(), b"library fixture")
+
+    def test_expanded_install_above_cap_is_not_extracted(self):
+        manifest = {"commit": "1" * 40}
+        with tempfile.TemporaryDirectory() as work, patch.object(
+            artifact, "MAX_EXTRACTED_BYTES", 8
+        ):
+            install = Path(work)
+            with self.assertRaisesRegex(ValueError, "extraction limits"):
+                artifact.extract_verified(io.BytesIO(self.bundle(manifest)), manifest, install)
+            self.assertEqual(list(install.iterdir()), [])
+
+    def test_download_cap_checks_metadata_and_stream(self):
+        manifest = {"commit": "1" * 40}
+        data = self.bundle(manifest)
+        metadata = dict(id=92, digest=f"sha256:{hashlib.sha256(data).hexdigest()}",
+                        size_in_bytes=len(data))
+        with tempfile.TemporaryDirectory() as work, patch.object(
+            artifact, "MAX_DOWNLOAD_BYTES", len(data) - 1
+        ), patch.object(artifact, "find_artifact", return_value=(42, metadata)), patch.object(
+            artifact, "open_api", return_value=io.BytesIO(data)
+        ) as download:
+            install = Path(work) / "install"
+            with self.assertRaisesRegex(ValueError, "invalid archive size"):
+                artifact.reuse(manifest, install)
+            download.assert_not_called()
+            metadata["size_in_bytes"] -= 1
+            with self.assertRaisesRegex(ValueError, "Download exceeds archive size limit"):
+                artifact.reuse(manifest, install)
+            self.assertFalse(install.exists())
+
     def test_mismatched_manifest_never_promoted(self):
         actual = {"commit": "1" * 40, "asio_reactor": "unpatched"}
         data = self.bundle(actual)
