@@ -305,6 +305,14 @@ bool TransferListSortModel::lessThan(const QModelIndex &left, const QModelIndex 
     const int result = compare(left, right);
     if (result == 0)
     {
+        if (left.column() == TransferListModel::TR_ADD_DATE)
+        {
+            // Batch adds can share a timestamp. Don't let a live secondary sort reorder them.
+            const auto leftID = left.data(TransferListModel::AdditionalUnderlyingDataRole).value<BitTorrent::TorrentID>();
+            const auto rightID = right.data(TransferListModel::AdditionalUnderlyingDataRole).value<BitTorrent::TorrentID>();
+            return leftID < rightID;
+        }
+
         const int subResult = compare(left.sibling(left.row(), m_subSortColumn), right.sibling(right.row(), m_subSortColumn));
         // Qt inverses lessThan() result when ordered descending.
         // For sub-sorting we have to do it manually.
