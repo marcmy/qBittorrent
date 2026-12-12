@@ -212,15 +212,29 @@ jobs:
           "LIBTORRENT_REF_SAFE=$libtorrentRefSafe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "sha=$libtorrentSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
+      - name: Test libtorrent artifact compatibility checks
+        run: python test/test_libtorrent_ci_artifact.py
+
+      - name: Compute libtorrent compatibility key
+        id: libtorrent-compatibility
+        run: python .github/scripts/libtorrent-ci-artifact.py key --commit "${{ steps.libtorrent-revision.outputs.sha }}" --vcpkg "${{ steps.vcpkg-revision.outputs.sha }}" --triplet "${{ env.vcpkg_triplet }}" --boost "${{ env.boost_path }}" --install "${{ env.libtorrent_install_path }}"
+
       - name: Cache installed custom libtorrent
         id: libtorrent-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.libtorrent_install_path }}
-          key: libtorrent-windows-msvc-${{ env.vcpkg_triplet }}-boost1.91-asio-shutdown-v1-webtorrent-${{ steps.libtorrent-revision.outputs.sha }}
+          key: libtorrent-verified-v2-${{ steps.libtorrent-compatibility.outputs.key }}
+
+      - name: Reuse a verified libtorrent install
+        id: libtorrent-artifact
+        if: steps.libtorrent-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/libtorrent-ci-artifact.py reuse --commit "${{ steps.libtorrent-revision.outputs.sha }}" --vcpkg "${{ steps.vcpkg-revision.outputs.sha }}" --triplet "${{ env.vcpkg_triplet }}" --boost "${{ env.boost_path }}" --install "${{ env.libtorrent_install_path }}"
 
       - name: Build and install custom libtorrent
-        if: steps.libtorrent-cache.outputs.cache-hit != 'true'
+        if: steps.libtorrent-cache.outputs.cache-hit != 'true' && steps.libtorrent-artifact.outputs.reused != 'true'
         run: |
           cd "${{ env.libtorrent_path }}"
           git submodule update --init --recursive --depth 1
