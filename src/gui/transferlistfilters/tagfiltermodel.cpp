@@ -210,6 +210,11 @@ void TagFilterModel::torrentTagAdded(BitTorrent::Torrent *const torrent, const T
 
     const int row = findRow(tag);
     Q_ASSERT(isValidRow(row));
+    if (!isValidRow(row)) [[unlikely]]
+    {
+        qWarning() << u"Requested tag '%1' missing from the model."_s.arg(tag.toString());
+        return;
+    }
     TagModelItem &item = m_tagItems[row];
 
     item.increaseTorrentsCount();

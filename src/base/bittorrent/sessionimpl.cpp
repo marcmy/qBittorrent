@@ -128,6 +128,7 @@ const Path CATEGORIES_FILE_NAME {u"categories.json"_s};
 const Path ADDITIONAL_TRACKERS_FROM_URL_FILE_NAME {u"additional_trackers_from_url.txt"_s};
 const int MAX_PROCESSING_RESUMEDATA_COUNT = 50;
 const std::chrono::seconds FREEDISKSPACE_CHECK_TIMEOUT = 30s;
+const std::chrono::milliseconds METADATA_REANNOUNCE_INTERVAL = 5min;
 
 namespace
 {
@@ -652,6 +653,7 @@ SessionImpl::SessionImpl(QObject *parent)
     , m_recentErroredTorrentsTimer {new QTimer(this)}
     , m_freeDiskSpaceChecker {new FreeDiskSpaceChecker(savePath())}
     , m_freeDiskSpaceCheckingTimer {new QTimer(this)}
+    , m_metadataReannounceTimer {new QTimer(this)}
     , m_backupTorrentFilesRegistry {new KeyValueDataStorage(u"BackupTorrentFiles"_s, this)}
 {
     m_shareLimits = {
@@ -781,6 +783,10 @@ SessionImpl::~SessionImpl()
     // Do some bittorrent related saving
     // After this, (ideally) no more important alerts will be generated/handled
     saveResumeData();
+
+    // Content of removed torrents is deleted on the I/O thread. Wait for the jobs
+    // that are already queued, because stopping the thread would drop them.
+    QMetaObject::invokeMethod(m_torrentContentRemover, [] {}, Qt::BlockingQueuedConnection);
 
     saveStatistics();
 
@@ -1806,6 +1812,10 @@ void SessionImpl::endStartup(ResumeSessionContext *context)
         });
         m_wakeupCheckTimestamp.start();
         wakeupCheckTimer->start(30s);
+
+        m_metadataReannounceTimer->setSingleShot(true);
+        connect(m_metadataReannounceTimer, &QTimer::timeout, this, &SessionImpl::reannounceNextMetadataDownload);
+        m_metadataReannounceTimer->start(METADATA_REANNOUNCE_INTERVAL);
 
         m_isRestored = true;
         emit startupProgressUpdated(100);
@@ -3428,7 +3438,10 @@ void SessionImpl::saveResumeData()
     QElapsedTimer timer;
     timer.start();
 
-    while ((m_numResumeData > 0) || !m_moveStorageQueue.isEmpty() || m_needSaveTorrentsQueue)
+    // Also wait for torrents that are being removed. Their content (if requested)
+    // is deleted only after libtorrent confirms the removal.
+    while ((m_numResumeData > 0) || !m_moveStorageQueue.isEmpty() || m_needSaveTorrentsQueue
+           || !m_removingTorrents.isEmpty())
     {
         const lt::seconds waitTime {5};
         const lt::seconds expireTime {30};
@@ -3449,6 +3462,7 @@ void SessionImpl::saveResumeData()
             if (const int alertType = alert->type();
                 (alertType == lt::save_resume_data_alert::alert_type) || (alertType == lt::save_resume_data_failed_alert::alert_type)
                 || (alertType == lt::storage_moved_alert::alert_type) || (alertType == lt::storage_moved_failed_alert::alert_type)
+                || (alertType == lt::torrent_deleted_alert::alert_type) || (alertType == lt::torrent_delete_failed_alert::alert_type)
                 || (alertType == lt::state_update_alert::alert_type))
             {
                 hasWantedAlert = true;
@@ -5274,6 +5288,54 @@ void SessionImpl::setReannounceWhenAddressChangedEnabled(const bool enabled)
     m_isReannounceWhenAddressChangedEnabled = enabled;
 }
 
+// Torrents without metadata often depend on peers that are online only briefly, so look for
+// peers more often than the regular announce intervals do. Announces are spread evenly over
+// `METADATA_REANNOUNCE_INTERVAL` to avoid sending bursts of DHT and tracker requests.
+void SessionImpl::reannounceNextMetadataDownload()
+{
+    const auto isDownloadingMetadata = [](const TorrentImpl *torrent)
+    {
+        const TorrentState state = torrent->state();
+        return (state == TorrentState::DownloadingMetadata) || (state == TorrentState::ForcedDownloadingMetadata);
+    };
+
+    if (m_metadataReannounceQueue.isEmpty())
+    {
+        for (const TorrentImpl *torrent : asConst(m_torrents))
+        {
+            if (isDownloadingMetadata(torrent))
+                m_metadataReannounceQueue.append(torrent->id());
+        }
+
+        m_metadataReannounceDelay = METADATA_REANNOUNCE_INTERVAL / std::max<qsizetype>(1, m_metadataReannounceQueue.size());
+    }
+
+    m_metadataReannounceTimer->start(m_metadataReannounceDelay);
+
+    if (m_metadataReannounceQueue.isEmpty())
+        return;
+
+    const TorrentImpl *torrent = m_torrents.value(m_metadataReannounceQueue.takeFirst());
+    if (isPaused() || !torrent || !isDownloadingMetadata(torrent))
+        return;
+
+    try
+    {
+        const lt::torrent_handle nativeHandle = torrent->nativeHandle();
+
+        // Failing trackers keep their own retry schedule. Unlike a user-initiated reannounce,
+        // this one respects the minimum interval requested by trackers.
+        for (const TrackerEntryStatus &tracker : asConst(torrent->trackers()))
+        {
+            if (tracker.state == TrackerEndpointState::Working)
+                nativeHandle.force_reannounce(0, tracker.url.toStdString());
+        }
+
+        nativeHandle.force_dht_announce();
+    }
+    catch (const std::exception &) {}
+}
+
 void SessionImpl::reannounceToAllTrackers() const
 {
     for (const TorrentImpl *torrent : asConst(m_torrents))
@@ -5883,7 +5945,7 @@ bool SessionImpl::addMoveTorrentStorageJob(TorrentImpl *torrent, const Path &new
         }
     }
 
-    const MoveStorageJob moveStorageJob {torrentHandle, newPath, mode, context};
+    const MoveStorageJob moveStorageJob {torrentHandle, newPath, mode, context, torrent->id()};
     m_moveStorageQueue << moveStorageJob;
     LogMsg(tr("Enqueued torrent move. Torrent: \"%1\". Source: \"%2\". Destination: \"%3\"").arg(torrent->name(), currentLocation.toString(), newPath.toString()));
 
@@ -5911,7 +5973,7 @@ lt::torrent_handle SessionImpl::reloadTorrent(const lt::torrent_handle &currentH
 void SessionImpl::moveTorrentStorage(const MoveStorageJob &job) const
 {
     const TorrentImpl *torrent = getTorrent(job.torrentHandle);
-    const QString torrentName = (torrent ? torrent->name() : getInfoHash(job.torrentHandle).toTorrentID().toString());
+    const QString torrentName = (torrent ? torrent->name() : job.torrentID.toString());
     LogMsg(tr("Start moving torrent. Torrent: \"%1\". Destination: \"%2\"").arg(torrentName, job.path.toString()));
 
     job.torrentHandle.move_storage(job.path.toString().toStdString(), toNative(job.mode));
@@ -5940,10 +6002,21 @@ void SessionImpl::handleMoveTorrentStorageJobFinished(const Path &newPath)
     {
         // Last job is completed for torrent that being removing, so actually remove it
         const lt::torrent_handle nativeHandle = finishedJob.torrentHandle;
-        const TorrentID torrentID = getInfoHash(nativeHandle).toTorrentID();
-        const RemovingTorrentData &removingTorrentData = m_removingTorrents[torrentID];
-        if (removingTorrentData.removeOption == TorrentRemoveOption::KeepContent)
+        const auto removingTorrentDataIter = m_removingTorrents.find(finishedJob.torrentID);
+        if (removingTorrentDataIter == m_removingTorrents.end())
+            return;
+
+        if (removingTorrentDataIter->removeOption == TorrentRemoveOption::KeepContent)
+        {
             m_nativeSession->remove_torrent(nativeHandle, lt::session::delete_partfile);
+        }
+        else if (!newPath.isEmpty())
+        {
+            // The torrent was removed with its content while this move was running.
+            // libtorrent finishes the move before it stops the torrent, so the content
+            // is now in the new location. Remove it from there, not from the old one.
+            removingTorrentDataIter->contentStoragePath = newPath;
+        }
     }
 }
 
@@ -6789,7 +6862,7 @@ void SessionImpl::handleStorageMovedAlert(const lt::storage_moved_alert *alert)
     Q_ASSERT(newPath == currentJob.path);
 
     TorrentImpl *torrent = getTorrent(currentJob.torrentHandle);
-    const QString torrentName = (torrent ? torrent->name() : getInfoHash(currentJob.torrentHandle).toTorrentID().toString());
+    const QString torrentName = (torrent ? torrent->name() : currentJob.torrentID.toString());
     LogMsg(tr("Moved torrent successfully. Torrent: \"%1\". Destination: \"%2\"").arg(torrentName, newPath.toString()));
 
     handleMoveTorrentStorageJobFinished(newPath);
@@ -6803,7 +6876,7 @@ void SessionImpl::handleStorageMovedFailedAlert(const lt::storage_moved_failed_a
     Q_ASSERT(currentJob.torrentHandle == alert->handle);
 
     TorrentImpl *torrent = getTorrent(currentJob.torrentHandle);
-    const QString torrentName = (torrent ? torrent->name() : getInfoHash(currentJob.torrentHandle).toTorrentID().toString());
+    const QString torrentName = (torrent ? torrent->name() : currentJob.torrentID.toString());
     const Path currentLocation = (torrent ? torrent->actualStorageLocation()
             : Path(alert->handle.status(lt::torrent_handle::query_save_path).save_path));
     const QString errorMessage = QString::fromStdString(alert->message());
@@ -7005,7 +7078,7 @@ void SessionImpl::handleFastResumeRejectedAlert(const lt::fastresume_rejected_al
     if (!torrent) [[unlikely]]
         return;
 
-    torrent->handleFastResumeRejected();
+    torrent->handleFastResumeRejected(alert->error == lt::errors::mismatching_file_size);
     LogMsg(tr("Failed to restore torrent. Files were probably moved or storage isn't accessible. Torrent: \"%1\". Reason: \"%2\"")
             .arg(torrent->name(), QString::fromStdString(alert->message())), Log::WARNING);
 }
