@@ -1,4 +1,4 @@
-name: Sync upstream after libtorrent
+name: Sync upstream
 
 on:
   push:
