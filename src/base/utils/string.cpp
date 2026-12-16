@@ -64,12 +64,8 @@ QString Utils::String::wildcardToRegexPattern(const QString &pattern)
     if (pattern.isEmpty())
         return {};
 
-#if (QT_VERSION >= QT_VERSION_CHECK(6, 6, 1))
     return QRegularExpression::wildcardToRegularExpression(pattern
             , (QRegularExpression::UnanchoredWildcardConversion | QRegularExpression::NonPathWildcardConversion));
-#else
-    return QRegularExpression::wildcardToRegularExpression(pattern, QRegularExpression::UnanchoredWildcardConversion);
-#endif
 }
 
 QStringList Utils::String::splitCommand(const QString &command)
