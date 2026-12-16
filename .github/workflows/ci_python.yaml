@@ -67,23 +67,24 @@ jobs:
       - name: Install tools (search engine)
         working-directory: src/searchengine/nova3
         run: |
-          pip install uv
-          uv sync
+          # Match the uv release line supported by Dependabot.
+          pip install uv==0.11.33
+          uv sync --locked
 
       - name: Check typings (search engine)
         working-directory: src/searchengine/nova3
-        run: uv run just check
+        run: uv run --locked just check
 
       - name: Lint code (search engine)
         working-directory: src/searchengine/nova3
-        run: uv run just lint
+        run: uv run --locked just lint
 
       - name: Format code (search engine)
         working-directory: src/searchengine/nova3
         run: |
-          uv run just format
+          uv run --locked just format
           git diff --exit-code
 
       - name: Build code (search engine)
         working-directory: src/searchengine/nova3
-        run: uv run just build
+        run: uv run --locked just build

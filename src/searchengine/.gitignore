@@ -2,3 +2,4 @@
 *.lock
 *.pyc
 *.pyi
+!/nova3/uv.lock
