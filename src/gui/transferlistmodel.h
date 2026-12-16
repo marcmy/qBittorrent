@@ -93,7 +93,7 @@ public:
         TR_REANNOUNCE,
         TR_PRIVATE,
         TR_CREATE_DATE,
-        TR_AUTO_TMM,
+        TR_MANAGEMENT_MODE,
         TR_SUPER_SEEDING,
 
         NB_COLUMNS

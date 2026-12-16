@@ -139,6 +139,7 @@ TransferListModel::TransferListModel(QObject *parent)
     connect(Session::instance(), &Session::torrentStarted, this, &TransferListModel::handleTorrentStatusUpdated);
     connect(Session::instance(), &Session::torrentStopped, this, &TransferListModel::handleTorrentStatusUpdated);
     connect(Session::instance(), &Session::torrentFinishedChecking, this, &TransferListModel::handleTorrentStatusUpdated);
+    connect(Session::instance(), &Session::torrentSavingModeChanged, this, &TransferListModel::handleTorrentStatusUpdated);
 
     connect(Session::instance(), &Session::trackerEntryStatusesUpdated, this, &TransferListModel::handleTorrentStatusUpdated);
 }
@@ -176,7 +177,6 @@ QVariant TransferListModel::headerData(const int section, const Qt::Orientation 
             case TR_CATEGORY: return tr("Category");
             case TR_TAGS: return tr("Tags");
             case TR_CREATE_DATE: return tr("Created On", "Torrent was initially created on 01/01/2010 08:00");
-            case TR_AUTO_TMM: return tr("Automatic", "Whether Automatic Torrent Management is enabled");
             case TR_ADD_DATE: return tr("Added On", "Torrent was added to transfer list on 01/01/2010 08:00");
             case TR_SEED_DATE: return tr("Completed On", "Torrent was completed on 01/01/2010 08:00");
             case TR_TRACKER: return tr("Tracker");
@@ -201,6 +201,7 @@ QVariant TransferListModel::headerData(const int section, const Qt::Orientation 
             case TR_REANNOUNCE: return tr("Reannounce In", "Indicates the time until next trackers reannounce");
             case TR_PRIVATE: return tr("Private", "Flags private torrents");
             case TR_SUPER_SEEDING: return tr("Super Seeding", "Indicates whether the torrent is super seeding");
+            case TR_MANAGEMENT_MODE: return tr("Management Mode", "Torrent management mode (Automatic or Manual)");
             default: return {};
             }
         }
@@ -408,8 +409,6 @@ QString TransferListModel::displayValue(const BitTorrent::Torrent *torrent, cons
         return Utils::String::joinIntoString(torrent->tags(), u", "_s);
     case TR_CREATE_DATE:
         return QLocale().toString(torrent->creationDate().toLocalTime(), QLocale::ShortFormat);
-    case TR_AUTO_TMM:
-        return torrent->isAutoTMMEnabled() ? tr("Yes") : tr("No");
     case TR_ADD_DATE:
         return QLocale().toString(torrent->addedTime().toLocalTime(), QLocale::ShortFormat);
     case TR_SEED_DATE:
@@ -456,6 +455,10 @@ QString TransferListModel::displayValue(const BitTorrent::Torrent *torrent, cons
         return boolToString(torrent->hasMetadata() ? std::optional<bool>(torrent->isPrivate()) : std::nullopt);
     case TR_SUPER_SEEDING:
         return boolToString(torrent->hasMetadata() ? std::optional<bool>(torrent->superSeeding()) : std::nullopt);
+    case TR_MANAGEMENT_MODE:
+        return torrent->isAutoTMMEnabled()
+            ? tr("Automatic", "Torrent management mode")
+            : tr("Manual", "Torrent management mode");
     }
 
     return {};
@@ -495,8 +498,6 @@ QVariant TransferListModel::internalValue(const BitTorrent::Torrent *torrent, co
         return QVariant::fromValue(torrent->tags());
     case TR_CREATE_DATE:
         return torrent->creationDate();
-    case TR_AUTO_TMM:
-        return torrent->isAutoTMMEnabled();
     case TR_ADD_DATE:
         return alt ? QVariant::fromValue(torrent->id()) : QVariant(torrent->addedTime());
     case TR_SEED_DATE:
@@ -545,6 +546,8 @@ QVariant TransferListModel::internalValue(const BitTorrent::Torrent *torrent, co
         return (torrent->hasMetadata() ? torrent->isPrivate() : QVariant());
     case TR_SUPER_SEEDING:
         return (torrent->hasMetadata() ? torrent->superSeeding() : QVariant());
+    case TR_MANAGEMENT_MODE:
+        return torrent->isAutoTMMEnabled();
     }
 
     return {};
