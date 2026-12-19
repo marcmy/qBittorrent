@@ -32,6 +32,18 @@ class InstallArtifactTests(unittest.TestCase):
             self.assertIn(f"head_sha={sha}", api.call_args_list[0].args[0])
             self.assertIn("/42/artifacts", api.call_args_list[1].args[0])
 
+    def test_select_exact_post_sync_dispatch_and_skip_unpublished_manual_build(self):
+        sha = "1" * 40
+        valid = dict(id=42, head_sha=sha, head_branch=artifact.BRANCH,
+                     event="workflow_dispatch", conclusion="success")
+        item = dict(id=92, name=f"qbittorrent-libtorrent-install-x64-{sha}", expired=False)
+        with patch.object(artifact, "api_json", side_effect=(
+            {"workflow_runs": [dict(valid, id=41), valid]},
+            {"artifacts": []}, {"artifacts": [item]}
+        )) as api:
+            self.assertEqual(artifact.find_artifact(sha), (42, item))
+            self.assertNotIn("event=push", api.call_args_list[0].args[0])
+
     def bundle(self, manifest):
         buf = io.BytesIO()
         with ZipFile(buf, "w") as z:
