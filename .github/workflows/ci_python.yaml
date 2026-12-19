@@ -6,6 +6,8 @@ on:
     paths-ignore:
       - '**/*.md'
   push:
+    branches: [custom/master, master]
+    tags: ['**']
     paths-ignore:
       - '**/*.md'
 
