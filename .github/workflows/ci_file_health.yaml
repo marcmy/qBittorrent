@@ -1,6 +1,11 @@
 name: CI - File health
 
-on: [pull_request, push, workflow_dispatch]
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [custom/master, master]
+    tags: ['**']
 
 # Deny all token capabilities unless a job explicitly grants them.
 permissions: {}
