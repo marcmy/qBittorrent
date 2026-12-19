@@ -80,11 +80,16 @@ def api_json(path):
 
 
 def find_artifact(commit):
-    params = urlencode(dict(branch=BRANCH, event="push", status="success",
-                            head_sha=commit, per_page=5))
+    # Production installs can originate from a human push or the explicit
+    # post-sync dispatch. Exact branch, commit, conclusion, artifact name and
+    # compatibility/digest validation still apply; PR merge artifacts are excluded.
+    params = urlencode(dict(branch=BRANCH, status="success",
+                            head_sha=commit, per_page=20))
     for run in api_json(f"/actions/workflows/{WORKFLOW}/runs?{params}")["workflow_runs"]:
-        if (run["head_sha"], run["head_branch"], run["event"], run["conclusion"]) != (
-            commit, BRANCH, "push", "success"
+        if (
+            (run["head_sha"], run["head_branch"], run["conclusion"])
+            != (commit, BRANCH, "success")
+            or run["event"] not in {"push", "workflow_dispatch"}
         ):
             continue
         run_id = int(run["id"])
@@ -95,7 +100,7 @@ def find_artifact(commit):
         ]
         if len(matches) == 1:
             return run_id, matches[0]
-    raise ValueError("No successful canonical push has a compatible artifact candidate")
+    raise ValueError("No successful canonical push or post-sync build has a compatible artifact candidate")
 
 
 def extract_verified(archive, expected, out):

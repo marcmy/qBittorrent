@@ -206,6 +206,26 @@ jobs:
               }
             });
 
+      - name: Dispatch post-sync checks
+        if: ${{ !cancelled() && steps.sync.outputs.published_sha != '' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const workflows = [{"workflow_id":"ci_file_health.yaml"},{"workflow_id":"ci_python.yaml"},{"workflow_id":"ci_webui.yaml"},{"workflow_id":"codeql.yml"},{"workflow_id":"supply-chain-audit.yml"}];
+            const results = await Promise.allSettled(workflows.map(workflow =>
+              github.rest.actions.createWorkflowDispatch({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: 'custom/master',
+                ...workflow
+              })
+            ));
+            const failed = results.flatMap((result, index) =>
+              result.status === 'rejected' ? [`${workflows[index].workflow_id}: ${result.reason}`] : []
+            );
+            if (failed.length) core.setFailed(failed.join('; '));
+
       - name: Summarize sync chain
         if: always()
         env:
