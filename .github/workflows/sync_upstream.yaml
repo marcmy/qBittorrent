@@ -59,8 +59,6 @@ jobs:
       contents: write
       pull-requests: write
 
-    outputs:
-      published_sha: ${{ steps.sync.outputs.published_sha }}
     steps:
       - name: Check out custom qBittorrent branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,14 +155,16 @@ jobs:
               exit 1
             fi
 
+            # Required status checks reject direct pushes of a new merge commit.
+            # Publish it via a normal PR so its exact code is validated first.
             git commit --no-edit
-            git push origin HEAD:refs/heads/custom/master
-            echo "published_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "staged_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            echo "base_sha=$original_head" >> "$GITHUB_OUTPUT"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
-          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$original_head" >> "$GITHUB_OUTPUT"
 
       - name: Open conflict pull request
         if: steps.sync.outputs.conflict == 'true'
@@ -182,9 +182,54 @@ jobs:
             If it is listed, keep both upstream's changes and the fork's `qBt-finishedStorage` lines.
         run: bash .github/scripts/sync-conflict-pr.sh
 
+      - name: Open validated upstream sync pull request
+        if: steps.sync.outputs.staged_sha != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ steps.sync.outputs.source_sha }}
+          BASE_SHA: ${{ steps.sync.outputs.base_sha }}
+          STAGED_SHA: ${{ steps.sync.outputs.staged_sha }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?SYNC_TOKEN is required so PR checks run}"
+
+          branch="sync/upstream-${SOURCE_SHA:0:12}-${BASE_SHA:0:12}"
+          existing="$(gh pr list --base custom/master --state open --json number,headRefName \
+            --jq '[.[] | select(.headRefName == "upstream-sync" or (.headRefName | startswith("sync/upstream-")))][0].number // empty')"
+          if [[ -n "$existing" ]]; then
+            echo "::notice::An upstream sync PR (#$existing) is already open; leaving it untouched."
+            exit 0
+          fi
+
+          # A previous run may have pushed the branch before creating its PR.
+          # Reuse only an identical merge; never overwrite a human resolution.
+          if [[ -n "$(git ls-remote --heads origin "refs/heads/$branch")" ]]; then
+            git fetch origin "refs/heads/$branch"
+            if [[ "$(git rev-parse 'FETCH_HEAD^{tree}')" != "$(git rev-parse "$STAGED_SHA^{tree}")" ]] ||
+               ! git merge-base --is-ancestor "$SOURCE_SHA" FETCH_HEAD ||
+               ! git merge-base --is-ancestor "$BASE_SHA" FETCH_HEAD; then
+              echo "::error::Existing sync branch differs from the staged merge."
+              exit 1
+            fi
+          else
+            # Override checkout's GITHUB_TOKEN without exposing SYNC_TOKEN in a URL.
+            git -c http.https://github.com/.extraheader= -c credential.helper= \
+              -c 'credential.helper=!gh auth git-credential' push origin "$STAGED_SHA:refs/heads/$branch"
+          fi
+
+          pr="$(gh pr create --base custom/master --head "$branch" \
+            --title "Merge upstream qBittorrent master" \
+            --body "Clean upstream sync of $SOURCE_SHA. Fork CI and dependency policy are preserved. Merge with a merge commit after required checks pass.")"
+          if [[ "$(gh api "repos/$GH_REPO" --jq .allow_auto_merge)" == true ]]; then
+            gh pr merge "$pr" --auto --merge
+          fi
+          echo "Upstream sync PR: $pr" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Start Windows build against synced libtorrent
         if: >-
-          steps.sync.outputs.conflict != 'true' && (
+          steps.sync.outputs.conflict != 'true' && steps.sync.outputs.staged_sha == '' && (
           github.event_name == 'workflow_dispatch' ||
           steps.sync.outputs.changed == 'true' ||
           github.event.client_payload.libtorrent_changed == 'true')
@@ -206,32 +251,13 @@ jobs:
               }
             });
 
-      - name: Dispatch post-sync checks
-        if: ${{ !cancelled() && steps.sync.outputs.published_sha != '' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        with:
-          github-token: ${{ github.token }}
-          script: |
-            const workflows = [{"workflow_id":"ci_file_health.yaml"},{"workflow_id":"ci_python.yaml"},{"workflow_id":"ci_webui.yaml"},{"workflow_id":"codeql.yml"},{"workflow_id":"supply-chain-audit.yml"}];
-            const results = await Promise.allSettled(workflows.map(workflow =>
-              github.rest.actions.createWorkflowDispatch({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                ref: 'custom/master',
-                ...workflow
-              })
-            ));
-            const failed = results.flatMap((result, index) =>
-              result.status === 'rejected' ? [`${workflows[index].workflow_id}: ${result.reason}`] : []
-            );
-            if (failed.length) core.setFailed(failed.join('; '));
-
       - name: Summarize sync chain
         if: always()
         env:
           SOURCE_HEAD: ${{ steps.sync.outputs.source_sha }}
           QBITTORRENT_CHANGED: ${{ steps.sync.outputs.changed }}
           QBITTORRENT_HEAD: ${{ steps.sync.outputs.head_sha }}
+          SYNC_CANDIDATE: ${{ steps.sync.outputs.staged_sha }}
           LIBTORRENT_CHANGED: ${{ github.event.client_payload.libtorrent_changed || 'manual-or-scheduled' }}
           LIBTORRENT_HEAD: ${{ github.event.client_payload.libtorrent_sha || 'custom/qbittorrent-2.1' }}
         run: |
@@ -240,6 +266,7 @@ jobs:
             echo "- qBittorrent upstream head: $SOURCE_HEAD"
             echo "- qBittorrent custom changed: $QBITTORRENT_CHANGED"
             echo "- qBittorrent custom head: $QBITTORRENT_HEAD"
+            echo "- qBittorrent sync candidate: ${SYNC_CANDIDATE:-none}"
             echo "- libtorrent changed: $LIBTORRENT_CHANGED"
             echo "- libtorrent ref: $LIBTORRENT_HEAD"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -293,27 +320,3 @@ jobs:
             echo "- libtorrent ref: $LIBTORRENT_HEAD"
             echo "- upstream sync: skipped"
           } >> "$GITHUB_STEP_SUMMARY"
-
-  audit-synced-workflows:
-    name: Audit synced GitHub Actions
-    needs: sync
-    if: always() && needs.sync.outputs.published_sha != ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Check out the synced custom branch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/heads/custom/master
-          persist-credentials: false
-      - name: Report workflow security findings
-        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        with:
-          version: v1.33.1
-          min-severity: medium
-          min-confidence: high
-          strict-collection: true
-          advanced-security: false
-          annotations: true
