@@ -208,8 +208,8 @@ jobs:
           if [[ -n "$(git ls-remote --heads origin "refs/heads/$branch")" ]]; then
             git fetch origin "refs/heads/$branch"
             if [[ "$(git rev-parse 'FETCH_HEAD^{tree}')" != "$(git rev-parse "$STAGED_SHA^{tree}")" ]] ||
-               ! git merge-base --is-ancestor "$SOURCE_SHA" FETCH_HEAD ||
-               ! git merge-base --is-ancestor "$BASE_SHA" FETCH_HEAD; then
+                ! git merge-base --is-ancestor "$SOURCE_SHA" FETCH_HEAD ||
+                ! git merge-base --is-ancestor "$BASE_SHA" FETCH_HEAD; then
               echo "::error::Existing sync branch differs from the staged merge."
               exit 1
             fi
