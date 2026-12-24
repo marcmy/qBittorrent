@@ -3,9 +3,7 @@ name: CodeQL Advanced
 on:
   workflow_dispatch:
   push:
-    paths-ignore:
-      - '**/*.md'
-    branches: [custom/master]
+    branches: [custom/master, 'sync/validated/**']
   pull_request:
     paths-ignore:
       - '**/*.md'

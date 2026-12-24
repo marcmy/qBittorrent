@@ -4,7 +4,7 @@ on:
   pull_request:
   workflow_dispatch:
   push:
-    branches: [custom/master, master]
+    branches: [custom/master, master, 'sync/validated/**']
     tags: ['**']
 
 # Deny all token capabilities unless a job explicitly grants them.

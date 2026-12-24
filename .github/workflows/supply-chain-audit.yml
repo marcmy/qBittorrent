@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - custom/master
+      - 'sync/validated/**'
   schedule:
     # Every Monday at 07:23 UTC
     - cron: "23 7 * * 1"
@@ -41,7 +42,7 @@ jobs:
 
   syft:
     name: Generate independent SBOM
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/sync/validated/')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
