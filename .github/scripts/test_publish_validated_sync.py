@@ -1,5 +1,5 @@
 import os
-import subprocess  # nosec B404 - test fixtures use local Git
+import subprocess  # nosec B404
 import tempfile
 import unittest
 from pathlib import Path
@@ -70,7 +70,8 @@ class Candidate(unittest.TestCase):
         self.candidate = self.git("rev-parse", "HEAD")
 
     def git(self, *args):
-        return subprocess.check_output(["git", *args], text=True).strip()  # nosec B603,B607
+        # Local Git test fixture with fixed arguments, no shell.
+        return subprocess.check_output(["git", *args], text=True).strip()  # nosec B603, B607
 
     def test_equivalent_candidate_accepts_different_commit_timestamp(self):
         tree = self.git("rev-parse", "HEAD^{tree}")
@@ -96,7 +97,8 @@ class Candidate(unittest.TestCase):
         self.git("remote", "add", "origin", str(Path("remote.git").resolve()))
         self.git("push", "-q", "origin", self.base + ":refs/heads/fork")
         ref = f"refs/heads/sync/validated/{self.base}-{self.source}"
-        env = {"GH_REPO": "example/test", "FORK_BRANCH": "fork", "SYNC_TOKEN": "dummy"}  # nosec B105 - synthetic fixture
+        # Synthetic token for a disposable local Git remote, not a credential.
+        env = {"GH_REPO": "example/test", "FORK_BRANCH": "fork", "SYNC_TOKEN": "dummy"}  # nosec B105
         with patch.dict(os.environ, env), patch.object(sync, "wait_for_checks", side_effect=RuntimeError("red")):
             with self.assertRaisesRegex(RuntimeError, "red"):
                 sync.main(self.base, self.source)

@@ -3,7 +3,7 @@
 
 import json
 import os
-import subprocess  # nosec B404 - fixed executable arguments; no shell
+import subprocess  # nosec B404
 import sys
 import time
 
@@ -16,7 +16,8 @@ REQUIRED = (
 
 
 def git(*args, env=None):
-    return subprocess.check_output(["git", *args], text=True, env=env).strip()  # nosec B603,B607
+    # Fixed Git executable and internal argument lists, never a shell command.
+    return subprocess.check_output(["git", *args], text=True, env=env).strip()  # nosec B603, B607
 
 
 def log(message):
@@ -57,7 +58,8 @@ def check_state(pages, sha):
 def wait_for_checks(repo, candidate, timeout=50 * 60, interval=30):
     deadline = time.monotonic() + timeout
     while True:
-        raw = subprocess.check_output([  # nosec B603,B607 - fixed gh API invocation
+        # Fixed gh API invocation; repository and commit form a single path argument.
+        raw = subprocess.check_output([  # nosec B603, B607
             "gh", "api", "--paginate", "--jq", ".check_runs[]",
             f"repos/{repo}/commits/{candidate}/check-runs?filter=latest&per_page=100",
         ], text=True)
