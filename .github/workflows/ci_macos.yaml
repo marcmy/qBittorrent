@@ -5,6 +5,8 @@ on:
     paths-ignore:
       - '**/*.md'
   push:
+    branches-ignore:
+      - 'sync/validated/**'
     paths-ignore:
       - '**/*.md'
 

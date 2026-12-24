@@ -11,15 +11,7 @@ on:
   push:
     branches:
       - custom/master
-    paths:
-      - "src/**"
-      - "test/**"
-      - "cmake/**"
-      - "dist/**"
-      - "CMakeLists.txt"
-      - "build_dist.sh"
-      - ".github/workflows/ci_windows.yaml"
-      - ".github/scripts/*asio*.ps1"
+      - 'sync/validated/**'
   workflow_dispatch:
     inputs:
       libtorrent_ref:

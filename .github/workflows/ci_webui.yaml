@@ -6,10 +6,8 @@ on:
     paths-ignore:
       - '**/*.md'
   push:
-    branches: [custom/master, master]
+    branches: [custom/master, master, 'sync/validated/**']
     tags: ['**']
-    paths-ignore:
-      - '**/*.md'
 
 permissions: {}
 
