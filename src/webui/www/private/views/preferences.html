@@ -1737,6 +1737,14 @@ Use ';' to split multiple entries. Can use wildcard '*'.)QBT_TR[CONTEXT=OptionsD
                         <input type="text" id="outgoingPortsMax" style="width: 15em;">
                     </td>
                 </tr>
+                <tr id="rowNATPMPGateway">
+                    <td>
+                        <label for="NATPMPGateway">QBT_TR_HTML(Override default NAT-PMP gateway:)QBT_TR[CONTEXT=OptionsDialog]&nbsp;<a href="https://www.libtorrent.org/reference-Settings.html#natpmp_gateway" target="_blank">(?)</a></label>
+                    </td>
+                    <td>
+                        <input type="text" id="NATPMPGateway" style="width: 15em;">
+                    </td>
+                </tr>
                 <tr>
                     <td>
                         <label for="UPnPLeaseDuration">QBT_TR_HTML(UPnP lease duration [0: permanent lease]:)QBT_TR[CONTEXT=OptionsDialog]&nbsp;<a href="https://www.libtorrent.org/reference-Settings.html#upnp_lease_duration" target="_blank">(?)</a></label>
@@ -2455,6 +2463,19 @@ Use ';' to split multiple entries. Can use wildcard '*'.)QBT_TR[CONTEXT=OptionsD
         };
 
         // Advanced Tab
+        const alertInterfaceListFailure = (() => {
+            const interfaceListAlerts = new WeakSet();
+
+            return () => {
+                const combobox = document.getElementById("networkInterface");
+                if ((combobox === null) || interfaceListAlerts.has(combobox))
+                    return;
+
+                interfaceListAlerts.add(combobox);
+                alert("QBT_TR_JS(Could not contact qBittorrent.)QBT_TR[CONTEXT=OptionsDialog]");
+            };
+        })();
+
         const updateNetworkInterfaces = (default_iface, default_iface_name) => {
             for (const el of [...document.getElementById("networkInterface").children])
                 el.remove();
@@ -2465,7 +2486,7 @@ Use ';' to split multiple entries. Can use wildcard '*'.)QBT_TR[CONTEXT=OptionsD
                 })
                 .then(async (response) => {
                     if (!response.ok) {
-                        alert("Could not contact qBittorrent");
+                        alertInterfaceListFailure();
                         return;
                     }
 
@@ -2481,7 +2502,8 @@ Use ';' to split multiple entries. Can use wildcard '*'.)QBT_TR[CONTEXT=OptionsD
                     for (const item of ifaces)
                         document.getElementById("networkInterface").options.add(new Option(item.name, item.value));
                     document.getElementById("networkInterface").value = default_iface;
-                });
+                })
+                .catch(alertInterfaceListFailure);
         };
 
         const updateInterfaceAddresses = (iface, default_addr) => {
@@ -2498,7 +2520,7 @@ Use ';' to split multiple entries. Can use wildcard '*'.)QBT_TR[CONTEXT=OptionsD
                 })
                 .then(async (response) => {
                     if (!response.ok) {
-                        alert("Could not contact qBittorrent");
+                        alertInterfaceListFailure();
                         return;
                     }
 
@@ -2512,7 +2534,8 @@ Use ';' to split multiple entries. Can use wildcard '*'.)QBT_TR[CONTEXT=OptionsD
                     for (const item of addresses)
                         document.getElementById("optionalIPAddressToBind").options.add(new Option(item, item));
                     document.getElementById("optionalIPAddressToBind").value = default_addr;
-                });
+                })
+                .catch(alertInterfaceListFailure);
         };
 
         const updateWebuiLocaleSelect = (selected) => {
@@ -2974,6 +2997,7 @@ Use ';' to split multiple entries. Can use wildcard '*'.)QBT_TR[CONTEXT=OptionsD
                     document.getElementById("socketBacklogSize").value = pref.socket_backlog_size;
                     document.getElementById("outgoingPortsMin").value = pref.outgoing_ports_min;
                     document.getElementById("outgoingPortsMax").value = pref.outgoing_ports_max;
+                    document.getElementById("NATPMPGateway").value = pref.natpmp_gateway;
                     document.getElementById("UPnPLeaseDuration").value = pref.upnp_lease_duration;
                     document.getElementById("peerDSCP").value = pref.peer_tos;
                     document.getElementById("utpTCPMixedModeAlgorithm").value = pref.utp_tcp_mixed_mode;
@@ -3521,6 +3545,7 @@ Use ';' to split multiple entries. Can use wildcard '*'.)QBT_TR[CONTEXT=OptionsD
             settings["socket_backlog_size"] = Number(document.getElementById("socketBacklogSize").value);
             settings["outgoing_ports_min"] = Number(document.getElementById("outgoingPortsMin").value);
             settings["outgoing_ports_max"] = Number(document.getElementById("outgoingPortsMax").value);
+            settings["natpmp_gateway"] = document.getElementById("NATPMPGateway").value;
             settings["upnp_lease_duration"] = Number(document.getElementById("UPnPLeaseDuration").value);
 
             const peerDSCP = Number(document.getElementById("peerDSCP").value);
@@ -3595,6 +3620,7 @@ Use ';' to split multiple entries. Can use wildcard '*'.)QBT_TR[CONTEXT=OptionsD
                 }
                 else {
                     // keep window open so user can reattempt saving
+                    const error = results.findLast((result) => result.status === "rejected").reason;
                     if (error.name === "ServerError")
                         alert(`QBT_TR_JS(Error:)QBT_TR[CONTEXT=HttpServer] ${error.message}`);
                     else
@@ -3630,6 +3656,7 @@ Use ';' to split multiple entries. Can use wildcard '*'.)QBT_TR[CONTEXT=OptionsD
                 document.getElementById("diskIOWriteModeWriteThrough").hidden = true;
 
             if (window.qBittorrent.Misc.compareVersions(libtorrentVersion, "2.0.12") < 0) {
+                document.getElementById("rowNATPMPGateway").style.display = "none";
                 document.getElementById("rowI2pInboundLengthVariance").style.display = "none";
                 document.getElementById("rowI2pOutboundLengthVariance").style.display = "none";
             }
