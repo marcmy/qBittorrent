@@ -21,9 +21,33 @@ check files=PY_FILES: fetch_aux
 [private]
 fetch_aux:
     #!/usr/bin/sh
-    if [ ! -f 'socks.pyi' ]; then
-        curl -L -o socks.pyi "https://raw.githubusercontent.com/python/typeshed/d51c649082209a34cf7fa93f22148103aa9448c9/stubs/PySocks/socks.pyi"
+    stub_url='https://raw.githubusercontent.com/python/typeshed/d51c649082209a34cf7fa93f22148103aa9448c9/stubs/PySocks/socks.pyi'
+    stub_sha256='cf9a40dbc1cbf6ad9d7583a05e2ad54969b7805b3ac236292e9fb7f987a85eaf'
+
+    valid_stub() {
+        printf '%s  %s\n' "$stub_sha256" "$1" | sha256sum --check --status
+    }
+
+    if [ -f socks.pyi ] && valid_stub socks.pyi; then
+        exit 0
     fi
+
+    tmp=$(mktemp ./socks.pyi.XXXXXX) || exit 1
+    trap 'rm -f "$tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+
+    for attempt in 1 2 3; do
+        if curl --fail --silent --show-error --location --connect-timeout 10 --max-time 30 --output "$tmp" "$stub_url" \
+            && valid_stub "$tmp"; then
+            mv "$tmp" socks.pyi || exit 1
+            exit 0
+        fi
+        printf 'PySocks stub download failed or did not match pinned checksum (attempt %s of 3).\n' "$attempt" >&2
+        if [ "$attempt" -lt 3 ]; then
+            sleep 2
+        fi
+    done
+    exit 1
 
 # Apply formatting
 format files=PY_FILES:
