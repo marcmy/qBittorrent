@@ -1,0 +1,230 @@
+name: Coverity Scan
+
+on:
+  schedule:
+    - cron: '23 4 * * 1' # Weekly, Monday at 04:23 UTC
+  workflow_dispatch:
+    inputs:
+      diagnostic_only:
+        description: 'Capture and retain diagnostics without submitting to Coverity'
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: coverity-scan
+  cancel-in-progress: false
+
+jobs:
+  coverity_scan:
+    name: Scan
+    if: github.repository == 'marcmy/qBittorrent' && github.ref == 'refs/heads/custom/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment:
+      name: coverity-scan
+      deployment: false
+    permissions:
+      contents: read
+
+    strategy:
+      matrix:
+        libtorrent:
+          - ref: "custom/qbittorrent-2.1"
+            boost_major_version: "1"
+            boost_minor_version: "91"
+            boost_patch_version: "0"
+            libt_build_flags: "-Dwebtorrent=ON"
+        qbt_gui: ["GUI=ON"]
+        qt_version: ["6.10.3"]
+
+    env:
+      COVERITY_PROJECT: marcmy/qBittorrent
+      boost_path: "${{ github.workspace }}/../boost"
+      coverity_path: "${{ github.workspace }}/../coverity"
+      libtorrent_path: "${{ github.workspace }}/../libtorrent"
+
+    steps:
+      - name: Check Coverity configuration
+        env:
+          COVERITY_SCAN_TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
+          COVERITY_SCAN_EMAIL: ${{ secrets.COVERITY_SCAN_EMAIL }}
+        run: |
+          if [[ -z "$COVERITY_SCAN_TOKEN" || -z "$COVERITY_SCAN_EMAIL" ]]; then
+            echo "::error::Configure COVERITY_SCAN_TOKEN and COVERITY_SCAN_EMAIL repository secrets first."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake ninja-build \
+            libssl-dev libxkbcommon-x11-dev libxcb-cursor-dev zlib1g-dev pkg-config
+
+      - name: Install boost
+        run: |
+          boost_url="https://archives.boost.io/release/${{ matrix.libtorrent.boost_major_version }}.${{ matrix.libtorrent.boost_minor_version }}.${{ matrix.libtorrent.boost_patch_version }}/source/boost_${{ matrix.libtorrent.boost_major_version }}_${{ matrix.libtorrent.boost_minor_version }}_${{ matrix.libtorrent.boost_patch_version }}.tar.gz"
+          boost_url2="https://sourceforge.net/projects/boost/files/boost/${{ matrix.libtorrent.boost_major_version }}.${{ matrix.libtorrent.boost_minor_version }}.${{ matrix.libtorrent.boost_patch_version }}/boost_${{ matrix.libtorrent.boost_major_version }}_${{ matrix.libtorrent.boost_minor_version }}_${{ matrix.libtorrent.boost_patch_version }}.tar.gz"
+          if ! curl --fail --location --silent --show-error --retry 3 -o "${{ runner.temp }}/boost.tar.gz" "$boost_url"; then
+            curl --fail --location --silent --show-error --retry 3 -o "${{ runner.temp }}/boost.tar.gz" "$boost_url2"
+          fi
+          tar -xf "${{ runner.temp }}/boost.tar.gz" -C "${{ github.workspace }}/.."
+          mv "${{ github.workspace }}/.."/boost_* "${{ env.boost_path }}"
+          cd "${{ env.boost_path }}"
+          ./bootstrap.sh
+          ./b2 stage --stagedir=./ --with-headers
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ matrix.qt_version }}
+          archives: icu qtbase qtdeclarative qtsvg qttools
+          modules: qtimageformats
+          cache: true
+
+      - name: Install libtorrent
+        run: |
+          git clone \
+            --branch "${{ matrix.libtorrent.ref }}" \
+            --depth 1 \
+            --recurse-submodules \
+            https://github.com/marcmy/libtorrent.git \
+            ${{ env.libtorrent_path }}
+          cd "${{ env.libtorrent_path }}"
+          git rev-parse HEAD
+          echo "LIBTORRENT_SHA=$(git rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
+          cmake \
+            -B build \
+            -G "Ninja" \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_STANDARD=20 \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DBOOST_ROOT="${{ env.boost_path }}/lib/cmake" \
+            -Ddeprecated-functions=OFF \
+            ${{ matrix.libtorrent.libt_build_flags }}
+          cmake --build build
+          sudo cmake --install build
+
+      - name: Download Coverity Build Tool
+        env:
+          COVERITY_SCAN_TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
+        run: |
+          curl --fail --location --silent --show-error --retry 3 \
+            --data-urlencode "token=$COVERITY_SCAN_TOKEN" \
+            --data-urlencode "project=$COVERITY_PROJECT" \
+            --output "${{ runner.temp }}/coverity_tool.tgz" \
+            "https://scan.coverity.com/download/cxx/linux64"
+          mkdir -p "${{ env.coverity_path }}"
+          tar -xf "${{ runner.temp }}/coverity_tool.tgz" \
+            -C "${{ env.coverity_path }}" --strip-components 1
+
+      - name: Build qBittorrent
+        run: |
+          cmake \
+            -B build \
+            -G "Ninja" \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBOOST_ROOT="${{ env.boost_path }}/lib/cmake" \
+            -DVERBOSE_CONFIGURE=ON \
+            -D${{ matrix.qbt_gui }}
+          PATH="${{ env.coverity_path }}/bin:$PATH" \
+          cov-build \
+            --dir cov-int \
+            cmake --build build
+
+      - name: Collect Coverity compiler diagnostics
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          log = Path("cov-int/build-log.txt")
+          if not log.is_file():
+              print("No Coverity capture log available.")
+              raise SystemExit(0)
+
+          report = Path(os.environ["RUNNER_TEMP"]) / "coverity-compiler-diagnostics.txt"
+          pattern = re.compile(r"\b(?:warning|error|fatal|failed|failure|recoverable|exception|unsupported|unrecognized|unconfigured|emitted|compilation units|catastrophic|assertion)\b", re.I)
+          sensitive = re.compile(r"(?:token|password|passwd|secret|credential|authorization|api[_-]?key|cookie|signature|private[_-]?key|https?://[^\s]*\?)", re.I)
+          values = sorted({v for k, v in os.environ.items() if sensitive.search(k) and len(v) >= 8}, key=len, reverse=True)
+          count = omitted = 0
+          with log.open(encoding="utf-8", errors="replace") as source, report.open("w", encoding="utf-8") as output:
+              output.write("Filtered Coverity build-log.txt diagnostics; line numbers refer to the original log.\n")
+              for number, line in enumerate(source, 1):
+                  if not pattern.search(line):
+                      continue
+                  if sensitive.search(line):
+                      omitted += 1
+                      continue
+                  for value in values:
+                      line = line.replace(value, "[REDACTED]")
+                  output.write(f"{number}: {line.rstrip()}\n")
+                  count += 1
+              output.write(f"Matched diagnostic lines: {count}; omitted potentially sensitive lines: {omitted}\n")
+          print(f"Collected {count} diagnostic lines from the internal capture log.")
+          PY
+
+      - name: Retain Coverity compiler diagnostics
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverity-compiler-diagnostics
+          path: ${{ runner.temp }}/coverity-compiler-diagnostics.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Compress and submit capture
+        if: ${{ !inputs.diagnostic_only }}
+        env:
+          COVERITY_SCAN_TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}
+          COVERITY_SCAN_EMAIL: ${{ secrets.COVERITY_SCAN_EMAIL }}
+          COVERITY_SCAN_PROJECT_ID: 33416
+        run: |
+          set -euo pipefail
+          if [[ ! "$COVERITY_SCAN_PROJECT_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::Set COVERITY_SCAN_PROJECT_ID to the numeric Coverity project ID."
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/qbittorrent-coverity.tar.xz"
+          XZ_OPT="-6 -T2" tar -cJf "$archive" cov-int
+          echo "Archive bytes: $(stat -c%s "$archive")"
+          api="https://scan.coverity.com/projects/$COVERITY_SCAN_PROJECT_ID/builds"
+          response="$RUNNER_TEMP/coverity-init.json"
+          trap 'rm -f "$response"' EXIT
+          curl --fail --silent --show-error \
+            --data-urlencode "version=$(git rev-parse --short=12 HEAD)" \
+            --data-urlencode "description=custom/master; libtorrent $LIBTORRENT_SHA" \
+            --data-urlencode "email=$COVERITY_SCAN_EMAIL" \
+            --data-urlencode "token=$COVERITY_SCAN_TOKEN" \
+            --data-urlencode "file_name=$(basename "$archive")" \
+            --output "$response" "$api/init"
+          if ! jq -e 'type == "object"' "$response" >/dev/null 2>&1; then
+            if grep -Eiq 'quota|limit|too many|maximum number' "$response"; then
+              echo "::error::Coverity declined submission: response indicates a possible quota or submission limit."
+            else
+              echo "::error::Coverity initialization returned invalid JSON; response omitted to protect credentials."
+            fi
+            exit 1
+          fi
+          upload_url=$(jq -er '.url | select(type == "string" and startswith("https://"))' "$response")
+          echo "::add-mask::$upload_url"
+          build_id=$(jq -er '.build_id | tostring | select(test("^[0-9]+$"))' "$response")
+          curl --fail --silent --show-error --request PUT \
+            --header 'Content-Type: application/json' \
+            --upload-file "$archive" --output /dev/null "$upload_url"
+          curl --fail --silent --show-error --request PUT \
+            --data-urlencode "token=$COVERITY_SCAN_TOKEN" \
+            --output /dev/null "$api/$build_id/enqueue"
+          echo "Coverity build $build_id enqueued for analysis."
