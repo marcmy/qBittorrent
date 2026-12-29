@@ -1,6 +1,7 @@
 # qBittorrent - A BitTorrent client in Qt
 
 [![GitHub Actions CI Status](https://github.com/qbittorrent/qBittorrent/actions/workflows/ci_ubuntu.yaml/badge.svg)](https://github.com/qbittorrent/qBittorrent/actions)
+[![Coverity Scan Build Status](https://scan.coverity.com/projects/33416/badge.svg)](https://scan.coverity.com/projects/marcmy-qbittorrent)
 
 qBittorrent is a [BitTorrent] client programmed in C++ / Qt that uses
 [libtorrent] (sometimes called libtorrent-rasterbar) by Arvid Norberg.

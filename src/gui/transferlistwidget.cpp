@@ -157,6 +157,7 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     if (!columnLoaded)
     {
         setColumnHidden(TransferListModel::TR_CREATE_DATE, true);
+        setColumnHidden(TransferListModel::TR_MANAGEMENT_MODE, true);
         setColumnHidden(TransferListModel::TR_ADD_DATE, true);
         setColumnHidden(TransferListModel::TR_SEED_DATE, true);
         setColumnHidden(TransferListModel::TR_UPLIMIT, true);
@@ -181,7 +182,6 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
         setColumnHidden(TransferListModel::TR_REANNOUNCE, true);
         setColumnHidden(TransferListModel::TR_PRIVATE, true);
         setColumnHidden(TransferListModel::TR_SUPER_SEEDING, true);
-        setColumnHidden(TransferListModel::TR_MANAGEMENT_MODE, true);
     }
 
     //Ensure that at least one column is visible at all times
@@ -1384,7 +1384,7 @@ void TransferListWidget::applyAnnounceStatusFilter(const std::optional<BitTorren
     m_sortFilterModel->setAnnounceStatusFilter(announceStatus);
 }
 
-void TransferListWidget::applyFilter(const QString &name, const TransferListModel::Column &type)
+void TransferListWidget::applyFilter(const QString &name, const int type)
 {
     m_sortFilterModel->setFilterKeyColumn(type);
     const QString pattern = (Preferences::instance()->getRegexAsFilteringPatternForTransferList()

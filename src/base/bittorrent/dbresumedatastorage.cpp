@@ -72,7 +72,7 @@ namespace
 {
     const QString DB_CONNECTION_NAME = u"ResumeDataStorage"_s;
 
-    const int DB_VERSION = 11;
+    const int DB_VERSION = 12;
 
     const QString DB_TABLE_META = u"meta"_s;
     const QString DB_TABLE_TORRENTS = u"torrents"_s;
@@ -148,6 +148,7 @@ namespace
     const Column DB_COLUMN_SHARE_LIMIT_ACTION = makeColumn(u"share_limit_action"_s);
     const Column DB_COLUMN_HAS_OUTER_PIECES_PRIORITY = makeColumn(u"has_outer_pieces_priority"_s);
     const Column DB_COLUMN_HAS_SEED_STATUS = makeColumn(u"has_seed_status"_s);
+    const Column DB_COLUMN_HAS_FINISHED_STORAGE = makeColumn(u"has_finished_storage"_s);
     const Column DB_COLUMN_OPERATING_MODE = makeColumn(u"operating_mode"_s);
     const Column DB_COLUMN_STOPPED = makeColumn(u"stopped"_s);
     const Column DB_COLUMN_STOP_CONDITION = makeColumn(u"stop_condition"_s);
@@ -328,7 +329,7 @@ BitTorrent::LoadResumeDataResult BitTorrent::DBResumeDataStorage::load(const Tor
     }
     catch (const RuntimeError &err)
     {
-        return nonstd::unexpected(tr("Couldn't load resume data of torrent '%1'. Error: %2")
+        return nonstd::make_unexpected(tr("Couldn't load resume data of torrent '%1'. Error: %2")
             .arg(id.toString(), err.message()));
     }
 
@@ -481,6 +482,7 @@ void BitTorrent::DBResumeDataStorage::createDB() const
             makeColumnDefinition(DB_COLUMN_SHARE_LIMIT_ACTION, u"TEXT NOT NULL DEFAULT `Default`"_s),
             makeColumnDefinition(DB_COLUMN_HAS_OUTER_PIECES_PRIORITY, u"INTEGER NOT NULL"_s),
             makeColumnDefinition(DB_COLUMN_HAS_SEED_STATUS, u"INTEGER NOT NULL"_s),
+            makeColumnDefinition(DB_COLUMN_HAS_FINISHED_STORAGE, u"INTEGER NOT NULL DEFAULT 0"_s),
             makeColumnDefinition(DB_COLUMN_OPERATING_MODE, u"TEXT NOT NULL"_s),
             makeColumnDefinition(DB_COLUMN_STOPPED, u"INTEGER NOT NULL"_s),
             makeColumnDefinition(DB_COLUMN_STOP_CONDITION, u"TEXT NOT NULL DEFAULT `None`"_s),
@@ -595,8 +597,13 @@ void BitTorrent::DBResumeDataStorage::updateDB(const int fromVersion) const
         if (fromVersion <= 9)
             addColumn(DB_TABLE_TORRENTS, DB_COLUMN_SHARE_LIMITS_MODE, u"TEXT NOT NULL DEFAULT `Default`"_s);
 
-        if (fromVersion <= 10)
+        // Upstream and the fork independently used version 11 for different
+        // columns. addColumn() retains whichever columns already exist.
+        if (fromVersion <= 11)
+        {
             addColumn(DB_TABLE_TORRENTS, DB_COLUMN_MIN_SEED_COUNT_LIMIT, u"INTEGER NOT NULL DEFAULT -2"_s);
+            addColumn(DB_TABLE_TORRENTS, DB_COLUMN_HAS_FINISHED_STORAGE, u"INTEGER NOT NULL DEFAULT 0"_s);
+        }
 
         const QString updateMetaVersionQuery = makeUpdateStatement(DB_TABLE_META, {DB_COLUMN_NAME, DB_COLUMN_VALUE});
         if (!query.prepare(updateMetaVersionQuery))
@@ -647,6 +654,7 @@ LoadResumeDataResult DBResumeDataStorage::parseQueryResultRow(const QSqlQuery &q
         resumeData.tags.insert(tagList.cbegin(), tagList.cend());
     }
     resumeData.hasFinishedStatus = query.value(DB_COLUMN_HAS_SEED_STATUS.name).toBool();
+    resumeData.hasFinishedStorage = query.value(DB_COLUMN_HAS_FINISHED_STORAGE.name).toBool();
     resumeData.firstLastPiecePriority = query.value(DB_COLUMN_HAS_OUTER_PIECES_PRIORITY.name).toBool();
     resumeData.shareLimits = {
         .ratioLimit = query.value(DB_COLUMN_RATIO_LIMIT.name).toInt() / 1000.0,
@@ -686,13 +694,13 @@ LoadResumeDataResult DBResumeDataStorage::parseQueryResultRow(const QSqlQuery &q
     lt::error_code ec;
     const lt::bdecode_node resumeDataRoot = lt::bdecode(bencodedResumeData, ec, nullptr, bdecodeDepthLimit, bdecodeTokenLimit);
     if (ec)
-        return nonstd::unexpected(tr("Cannot parse resume data: %1").arg(QString::fromStdString(ec.message())));
+        return nonstd::make_unexpected(tr("Cannot parse resume data: %1").arg(QString::fromStdString(ec.message())));
 
     lt::add_torrent_params &p = resumeData.ltAddTorrentParams;
 
     p = lt::read_resume_data(resumeDataRoot, ec);
     if (ec)
-        return nonstd::unexpected(tr("Cannot parse resume data: %1").arg(QString::fromStdString(ec.message())));
+        return nonstd::make_unexpected(tr("Cannot parse resume data: %1").arg(QString::fromStdString(ec.message())));
 
     if (const QByteArray bencodedMetadata = query.value(DB_COLUMN_METADATA.name).toByteArray()
             ; !bencodedMetadata.isEmpty())
@@ -700,7 +708,7 @@ LoadResumeDataResult DBResumeDataStorage::parseQueryResultRow(const QSqlQuery &q
         const lt::bdecode_node torrentInfoRoot = lt::bdecode(bencodedMetadata, ec
                 , nullptr, bdecodeDepthLimit, bdecodeTokenLimit);
         if (ec)
-            return nonstd::unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
+            return nonstd::make_unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
 
 #if LIBTORRENT_VERSION_NUM >= 20100
         const lt::load_torrent_limits limits {
@@ -710,7 +718,7 @@ LoadResumeDataResult DBResumeDataStorage::parseQueryResultRow(const QSqlQuery &q
             .max_directory_depth = pref->getLoadTorrentMaxDirectoryDepth()};
         const lt::add_torrent_params atp = lt::load_torrent_parsed(torrentInfoRoot, ec, limits);
         if (ec)
-            return nonstd::unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
+            return nonstd::make_unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
 
         p.ti = atp.ti;
         p.creation_date = atp.creation_date;
@@ -719,14 +727,14 @@ LoadResumeDataResult DBResumeDataStorage::parseQueryResultRow(const QSqlQuery &q
 #else
         p.ti = std::make_shared<lt::torrent_info>(torrentInfoRoot, ec);
         if (ec)
-            return nonstd::unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
+            return nonstd::make_unexpected(tr("Cannot parse torrent info: %1").arg(QString::fromStdString(ec.message())));
 #endif
     }
 
     p.save_path = Profile::instance()->fromPortablePath(Path(fromLTString(p.save_path)))
             .toString().toStdString();
     if (p.save_path.empty())
-        return nonstd::unexpected(tr("Corrupted resume data: %1").arg(tr("save_path is invalid")));
+        return nonstd::make_unexpected(tr("Corrupted resume data: %1").arg(tr("save_path is invalid")));
 
     if (p.flags & lt::torrent_flags::stop_when_ready)
     {
@@ -883,6 +891,7 @@ namespace
             DB_COLUMN_SHARE_LIMIT_ACTION,
             DB_COLUMN_HAS_OUTER_PIECES_PRIORITY,
             DB_COLUMN_HAS_SEED_STATUS,
+            DB_COLUMN_HAS_FINISHED_STORAGE,
             DB_COLUMN_OPERATING_MODE,
             DB_COLUMN_STOPPED,
             DB_COLUMN_STOP_CONDITION,
@@ -953,6 +962,7 @@ namespace
             query.bindValue(DB_COLUMN_SHARE_LIMIT_ACTION.placeholder, Utils::String::fromEnum(m_resumeData.shareLimits.action));
             query.bindValue(DB_COLUMN_HAS_OUTER_PIECES_PRIORITY.placeholder, m_resumeData.firstLastPiecePriority);
             query.bindValue(DB_COLUMN_HAS_SEED_STATUS.placeholder, m_resumeData.hasFinishedStatus);
+            query.bindValue(DB_COLUMN_HAS_FINISHED_STORAGE.placeholder, m_resumeData.hasFinishedStorage);
             query.bindValue(DB_COLUMN_OPERATING_MODE.placeholder, Utils::String::fromEnum(m_resumeData.operatingMode));
             query.bindValue(DB_COLUMN_STOPPED.placeholder, m_resumeData.stopped);
             query.bindValue(DB_COLUMN_STOP_CONDITION.placeholder, Utils::String::fromEnum(m_resumeData.stopCondition));
