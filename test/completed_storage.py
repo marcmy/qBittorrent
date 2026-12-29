@@ -222,6 +222,9 @@ def run_case(executable, root, backend, baseline):
         if backend == "SQLite":
             db = sqlite3.connect(client.profile / "qBittorrent" / "data" / "torrents.db")
             saved = db.execute("select libtorrent_resume_data from torrents").fetchone()[0]
+            if not baseline:
+                assert db.execute("select value from meta where name='version'").fetchone() == (12,)
+                assert db.execute("select has_finished_storage, min_seed_count_limit from torrents").fetchone() == (0, -2)
             db.close()
             assert str(client.temporary).replace("\\", "/").encode() in saved.replace(b"\\", b"/"), saved
         client.launch()
@@ -233,10 +236,40 @@ def run_case(executable, root, backend, baseline):
         retained()
         record("complete-recheck")
         client.close()
-        # Exercise upgrade from the pre-latch resume format as well as new data.
+        # Upstream and this fork each used schema version 11 for different
+        # columns. First exercise upstream's format with an explicit seed limit.
         if not baseline and backend == "SQLite":
             db = sqlite3.connect(client.profile / "qBittorrent" / "data" / "torrents.db")
             db.execute("alter table torrents drop column has_finished_storage")
+            db.execute("update torrents set min_seed_count_limit=3")
+            db.execute("update meta set value=11 where name='version'")
+            db.commit()
+            db.close()
+            client.launch()
+            client.wait(lambda rows: len(rows) == 1 and rows[0].get("min_seed_count_limit") == 3,
+                        "upgraded upstream schema 11 seed limit")
+            retained()
+            # Loading an unchanged torrent can infer its storage stage in memory
+            # without rewriting resume data: shutdown saves only modified torrents.
+            # A real application-level tag update requests an unconditional save.
+            tag = "schema-v11-upgrade"
+            client.api("torrents/addTags", {"hashes": client.hash, "tags": tag})
+            db = sqlite3.connect(client.profile / "qBittorrent" / "data" / "torrents.db")
+            try:
+                client.wait(lambda rows: db.execute("select tags from torrents").fetchone() == (tag,),
+                            "rewrote resume data after upstream schema 11 upgrade")
+                row = db.execute("select has_finished_storage, min_seed_count_limit from torrents").fetchone()
+                assert row == (1, 3), row
+            finally:
+                db.close()
+            client.close()
+            db = sqlite3.connect(client.profile / "qBittorrent" / "data" / "torrents.db")
+            assert db.execute("select value from meta where name='version'").fetchone() == (12,)
+            row = db.execute("select has_finished_storage, min_seed_count_limit from torrents").fetchone()
+            assert row == (1, 3), row
+            # Version 10 lacked both fields; exercise that older format as well.
+            db.execute("alter table torrents drop column has_finished_storage")
+            db.execute("alter table torrents drop column min_seed_count_limit")
             db.execute("update meta set value=10 where name='version'")
             db.commit()
             db.close()
@@ -271,9 +304,16 @@ def run_case(executable, root, backend, baseline):
         client.close()
         if backend == "SQLite":
             db = sqlite3.connect(client.profile / "qBittorrent" / "data" / "torrents.db")
-            row = db.execute("select has_finished_storage, has_seed_status from torrents").fetchone()
+            row = db.execute("select has_finished_storage, has_seed_status, min_seed_count_limit from torrents").fetchone()
+            assert row == (1, 0, -2), row
+            assert db.execute("select value from meta where name='version'").fetchone() == (12,)
+            # The fork's prior schema 11 had the storage latch, but no seed
+            # limit. Keep the incomplete-but-final storage distinction through
+            # migration and the automatic path change below.
+            db.execute("alter table torrents drop column min_seed_count_limit")
+            db.execute("update meta set value=11 where name='version'")
+            db.commit()
             db.close()
-            assert row == (1, 0), row
         else:
             resume = next((client.profile / "qBittorrent" / "data" / "BT_backup").glob("*.fastresume"))
             assert bencode(b"qBt-finishedStorage") + b"i1e" in resume.read_bytes()
@@ -293,6 +333,11 @@ def run_case(executable, root, backend, baseline):
                     "restart into new automatically managed final folder")
         client.recheck(has_data=True)
         retained()
+        if backend == "SQLite":
+            assert client.rows()[0]["min_seed_count_limit"] == -2
+            db = sqlite3.connect(client.profile / "qBittorrent" / "data" / "torrents.db")
+            assert db.execute("select value from meta where name='version'").fetchone() == (12,)
+            db.close()
         record("incomplete-restart-and-recheck")
         client.api("torrents/setAutoManagement", {"hashes": client.hash, "enable": "false"})
         alternative_temp = client.root / "another-temporary"
