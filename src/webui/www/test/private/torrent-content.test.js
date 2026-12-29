@@ -107,13 +107,17 @@ test("Test changing file priorities updates every parent folder", () => {
         expect(getNodeByPath(table, path)).toMatchObject({ priority: Mixed, checked: Partial, remaining: 0, progress: 100 });
 });
 
-test("Test clearing the files table", () => {
+test("Test clearing the files table", async () => {
     const table = window.qBittorrent.TorrentContent.init(tableId, TorrentFilesTable);
     window.qBittorrent.TorrentContent.updateData(createFiles("root/1", "root/2"));
     expect(table.table.style.height).not.toBe("0px");
 
     table.clear();
 
+    expect(table.getRowSize()).toBe(0);
+    expect(table.getFilteredAndSortedRows()).toEqual([]);
+    // DynamicTable batches DOM updates in the next animation frame.
+    await new Promise(resolve => requestAnimationFrame(resolve));
     expect(table.table.style.height).toBe("0px");
     expect(() => table.setSortedColumn("size")).not.toThrow();
 });
